@@ -83,13 +83,17 @@ test('one account can enroll as client and listener, then switch roles', async (
   const service = new ProfileService(new MemoryProfileRepository(), () => Date.parse('2026-11-01T00:00:00.000Z'), () => 0.2);
   const first = await service.enroll('user-1', {clientEnrolled: true, listenerEnrolled: false, displayName: 'Riya'});
   assert.equal(first.profile.activeRole, 'client');
+  assert.equal(first.profile.presence, 'away');
   assert.equal(first.profile.pairingCode, null);
   const both = await service.enroll('user-1', {clientEnrolled: true, listenerEnrolled: true});
   assert.equal(both.profile.clientEnrolled, true);
   assert.equal(both.profile.listenerEnrolled, true);
   assert.ok(both.profile.pairingCode);
+  assert.equal(both.profile.presence, 'here');
   const switched = await service.switchRole('user-1', 'listener');
   assert.equal(switched.profile.activeRole, 'listener');
+  const folded = await service.setPresence('user-1', 'away');
+  assert.equal(folded.profile.presence, 'away');
 });
 
 test('rehearsal does not fabricate a reply when the model is missing', async () => {

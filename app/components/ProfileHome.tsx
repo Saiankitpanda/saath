@@ -14,6 +14,7 @@ import {
   Palette,
   Phone,
   Send,
+  Video,
   ShieldCheck,
   UserRound,
   Users,
@@ -52,7 +53,7 @@ type Props = {
   onPairingCodeChange: (value: string) => void;
   onConnect: () => void;
   onCancelRequest: (id: string) => void;
-  onStartCall: (id: string) => void;
+  onStartCall: (id: string, media?: 'voice' | 'video') => void;
   onWorkTogether: () => void;
   onOpenIntro: () => void;
   onOpenQuiet: () => void;
@@ -181,7 +182,9 @@ export default function ProfileHome({
           <p className="pairing-code">Your invite code <strong>{profile.pairingCode}</strong></p>
         )}
         {enrolled && profile?.activeRole && (
-          <div className="role-switch profile-role-switch" role="group" aria-label="Active role">
+          <>
+            <p className="small-print">This is the only place to turn between Seeker and Companion.</p>
+            <div className="role-switch profile-role-switch" role="group" aria-label="Turn the chair">
             {profile.clientEnrolled && (
               <button type="button" className={profile.activeRole === 'client' ? 'active' : ''} onClick={() => onSwitchRole('client')}>
                 {ROLE_LABELS.client.short}
@@ -192,7 +195,8 @@ export default function ProfileHome({
                 {ROLE_LABELS.listener.short}
               </button>
             )}
-          </div>
+            </div>
+          </>
         )}
         <div className="profile-identity-actions">
           {!auth && (
@@ -267,8 +271,11 @@ export default function ProfileHome({
                   )}
                   {item.status === 'accepted' && (
                     <>
-                      <button className="quiet" type="button" disabled={busy} onClick={() => onStartCall(item.id)}>
-                        <Phone size={14}/> Call
+                      <button className="quiet" type="button" disabled={busy} onClick={() => onStartCall(item.id, 'voice')}>
+                        <Phone size={14}/> Voice
+                      </button>
+                      <button className="quiet" type="button" disabled={busy} onClick={() => onStartCall(item.id, 'video')}>
+                        <Video size={14}/> Video
                       </button>
                       <button className="quiet" type="button" onClick={onWorkTogether}>
                         <Armchair size={14}/> Two chairs

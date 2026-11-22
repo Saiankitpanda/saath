@@ -1,5 +1,5 @@
 import { AppError } from './errors.ts';
-import type { EnrollInput, EnrollmentRole, OwnerId, ProfileRecord, ProfileRepository, PublicProfile } from './ports.ts';
+import type { ChairPresence, EnrollInput, EnrollmentRole, OwnerId, ProfileRecord, ProfileRepository, PublicProfile } from './ports.ts';
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -42,6 +42,11 @@ export class ProfileService {
     const pairingCode = listenerEnrolled
       ? existing?.pairingCode ?? await this.uniquePairingCode()
       : existing?.pairingCode ?? null;
+    const presence: ChairPresence = !listenerEnrolled
+      ? 'away'
+      : existing?.listenerEnrolled
+        ? existing.presence
+        : 'here';
     const record: ProfileRecord = {
       ownerId,
       displayName,
@@ -49,6 +54,7 @@ export class ProfileService {
       listenerEnrolled,
       activeRole,
       pairingCode,
+      presence,
       updatedAt: new Date(this.now()).toISOString(),
     };
     return { profile: publicProfile(await this.profiles.upsert(record)) };
@@ -68,6 +74,18 @@ export class ProfileService {
       profile: publicProfile(await this.profiles.upsert({
         ...existing,
         activeRole: role,
+        updatedAt: new Date(this.now()).toISOString(),
+      })),
+    };
+  }
+
+  async setPresence(ownerId: OwnerId, presence: ChairPresence): Promise<{ profile: PublicProfile }> {
+    if (!ownerId) throw new AppError(401, 'Sign in to save your information.', 'AUTH_REQUIRED');
+    const existing = await this.requireListener(ownerId);
+    return {
+      profile: publicProfile(await this.profiles.upsert({
+        ...existing,
+        presence,
         updatedAt: new Date(this.now()).toISOString(),
       })),
     };

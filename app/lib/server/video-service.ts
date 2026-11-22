@@ -20,8 +20,12 @@ export type VideoRoomInfo = {
   roomCode: string;
 };
 
+const roomCache = new Map<string, VideoRoomInfo>();
+
 export async function createOrGetVideoRoom(callCode: string): Promise<VideoRoomInfo> {
-  const code = (callCode || 'saath').toLowerCase();
+  const code = (callCode || 'saath').toLowerCase().replace(/[^a-z0-9-]/g, '') || 'saath';
+  const cached = roomCache.get(code);
+  if (cached) return cached;
   const cfEnv = await getCfEnv();
 
   const dailyApiKey =
@@ -38,31 +42,40 @@ export async function createOrGetVideoRoom(callCode: string): Promise<VideoRoomI
     'https://meet.google.com/new';
 
   let dailyUrl: string | undefined;
+  let fromApi = false;
 
   if (dailyApiKey) {
     try {
-      const roomName = `saath-${code}-${Date.now().toString(36)}`;
-      const res = await fetch('https://api.daily.co/v1/rooms', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${dailyApiKey}`,
-        },
-        body: JSON.stringify({
-          name: roomName,
-          properties: {
-            enable_chat: true,
-            enable_screenshare: true,
-            start_video_off: false,
-            start_audio_off: false,
-            exp: Math.floor(Date.now() / 1000) + 7200, // 2 hour duration
-          },
-        }),
-      });
-
-      if (res.ok) {
-        const data = (await res.json()) as { url?: string };
+      const roomName = `saath-${code}`.slice(0, 40);
+      const headers = {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${dailyApiKey}`,
+      };
+      const existing = await fetch(`https://api.daily.co/v1/rooms/${roomName}`, { headers });
+      if (existing.ok) {
+        const data = (await existing.json()) as { url?: string };
         dailyUrl = data.url;
+        fromApi = Boolean(data.url);
+      } else {
+        const res = await fetch('https://api.daily.co/v1/rooms', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            name: roomName,
+            properties: {
+              enable_chat: true,
+              enable_screenshare: true,
+              start_video_off: false,
+              start_audio_off: false,
+              exp: Math.floor(Date.now() / 1000) + 7200,
+            },
+          }),
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { url?: string };
+          dailyUrl = data.url;
+          fromApi = Boolean(data.url);
+        }
       }
     } catch {
       // Fallback below if API call fails
@@ -80,10 +93,12 @@ export async function createOrGetVideoRoom(callCode: string): Promise<VideoRoomI
     }
   }
 
-  return {
-    provider: 'daily',
+  const result = {
+    provider: 'daily' as const,
     dailyUrl,
-    meetUrl: defaultMeet,
+    meetUrl: dailyUrl || defaultMeet,
     roomCode: code,
   };
+  if (fromApi) roomCache.set(code, result);
+  return result;
 }

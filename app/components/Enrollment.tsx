@@ -31,7 +31,7 @@ export default function Enrollment({ auth, displayName, profile, busy, onEnroll,
       {!auth && (
         <div className="sample-notice">
           <ShieldCheck size={18}/>
-          <span>Choose how you want to show up. You can switch or add the other role anytime after signing in.</span>
+          <span>Choose how you want to show up. If you are both, turn the chair from your profile. The top bar does not switch roles.</span>
         </div>
       )}
       <div className="enroll-grid">
@@ -136,7 +136,7 @@ export default function Enrollment({ auth, displayName, profile, busy, onEnroll,
             {profile?.pairingCode && (
               <p className="pairing-code">Your invite code <strong>{profile.pairingCode}</strong></p>
             )}
-            <p className="small-print">Switching roles updates the same saved profile. It does not create a second login.</p>
+            <p className="small-print">The same account holds both. Turn between Seeker and Companion from your profile.</p>
           </div>
           {onSignOut && (
             <button

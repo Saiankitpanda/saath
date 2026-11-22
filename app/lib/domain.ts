@@ -33,6 +33,7 @@ export const ROLE_LABELS = {
 } as const;
 
 export type EnrollmentRole = 'client' | 'listener';
+export type ChairPresence = 'here' | 'away';
 
 export type EnrollmentProfile = {
   displayName: string;
@@ -40,8 +41,15 @@ export type EnrollmentProfile = {
   listenerEnrolled: boolean;
   activeRole: EnrollmentRole;
   pairingCode: string | null;
+  presence?: ChairPresence;
   updatedAt: string;
 };
+
+/** Companion faces the chair. Missing presence means they just sat down. */
+export function chairPresence(profile: EnrollmentProfile | null | undefined): ChairPresence {
+  if (profile?.activeRole !== 'listener') return 'away';
+  return profile.presence === 'away' ? 'away' : 'here';
+}
 
 export type EncryptionStatus = {
   atRest: boolean;
@@ -52,7 +60,7 @@ export type EncryptionStatus = {
 
 export type ProviderRole = 'Peer listener' | 'Counsellor';
 export type RequestStatus = 'pending' | 'accepted' | 'declined' | 'cancelled' | 'expired';
-export type RequestAction = 'cancel' | 'accept' | 'decline';
+export type RequestAction = 'cancel' | 'accept' | 'decline' | 'close';
 export type CommMode = 'chat' | 'voice' | 'video';
 export type ShareMode = 'private' | 'ask-first';
 export type ActivityStatus = 'not-started' | 'in-progress' | 'done' | 'skipped' | 'archived';
@@ -318,7 +326,7 @@ export type CirclePost = {
 
 export const REQUEST_TRANSITIONS: Record<RequestStatus, RequestStatus[]> = {
   pending: ['accepted', 'declined', 'cancelled', 'expired'],
-  accepted: [],
+  accepted: ['cancelled'],
   declined: [],
   cancelled: [],
   expired: [],
@@ -435,6 +443,10 @@ export function applyRequestAction(status: RequestStatus, action: RequestAction,
   if (action === 'cancel') {
     if (actor !== 'owner') throw new LifecycleError(403, 'Only the person who sent this request can cancel it.');
     if (!canTransitionRequest(status, 'cancelled')) throw new LifecycleError(409, `A ${status} request cannot be cancelled.`);
+    return 'cancelled';
+  }
+  if (action === 'close') {
+    if (!canTransitionRequest(status, 'cancelled')) throw new LifecycleError(409, 'Only an accepted visit can be closed.');
     return 'cancelled';
   }
   if (action === 'accept' || action === 'decline') {

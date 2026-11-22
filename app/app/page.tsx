@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { AmbientProvider, useAmbient } from "@/components/AmbientSound";
 import NeedAMoment from "@/components/NeedAMoment";
 import ArriveHome from "@/components/ArriveHome";
+import CompanionChair from "@/components/CompanionChair";
 import GettingToKnowYou from "@/components/GettingToKnowYou";
 import ActivitiesWorkspace from "@/components/ActivitiesWorkspace";
 import ConversationRoom from "@/components/ConversationRoom";
@@ -11,6 +12,7 @@ import Enrollment from "@/components/Enrollment";
 import TwoChairsRoom from "@/components/TwoChairsRoom";
 import PractiseRoom from "@/components/PractiseRoom";
 import PeerCircles from "@/components/PeerCircles";
+import MotivatingFeed from "@/components/MotivatingFeed";
 import CallRoom from "@/components/CallRoom";
 import StrangerChat from "@/components/StrangerChat";
 import StoryMoments from "@/components/StoryMoments";
@@ -33,10 +35,12 @@ import {
   saveStrangerPref,
   toggleBlock,
 } from "@/lib/client/store";
-import { caseStudies, trustPoints } from "@/lib/fixtures";
+import { caseStudies, nearbyStrangerFixtures, samplePeople, trustPoints } from "@/lib/fixtures";
 import {
   ROLE_LABELS,
   SAMPLE_PROFILE_NOTICE,
+  chairPresence,
+  type ChairPresence,
   type ActivityRecord,
   type ConversationRecord,
   type EncryptionStatus,
@@ -76,11 +80,26 @@ const paths = [
   { view: "chairs" as View, n: "03", icon: Armchair, title: "Two chairs.", desc: "Practise the hard conversation first, then sit with someone when you are ready.", label: "Open Two Chairs" },
 ];
 
+function loadRazorpay() {
+  return new Promise<void>((resolve, reject) => {
+    if ((window as Window & { Razorpay?: unknown }).Razorpay) {
+      resolve();
+      return;
+    }
+    const script = document.createElement("script");
+    script.src = "https://checkout.razorpay.com/v1/checkout.js";
+    script.onload = () => resolve();
+    script.onerror = () => reject(new Error("Razorpay checkout could not load."));
+    document.body.appendChild(script);
+  });
+}
+
 function App() {
   const ambient = useAmbient();
   const [view, setView] = useState<View>("home");
   const [mobile, setMobile] = useState(false);
   const [auth, setAuth] = useState(false);
+  const [authKnown, setAuthKnown] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalRole, setAuthModalRole] = useState<EnrollmentRole>("client");
   const [crisisOpen, setCrisisOpen] = useState(false);
@@ -91,6 +110,10 @@ function App() {
   const [pairingCode, setPairingCode] = useState("");
   const [ai, setAi] = useState(false);
   const [voiceConfigured, setVoiceConfigured] = useState(false);
+  const [seekerPaid, setSeekerPaid] = useState(false);
+  const [payChoice, setPayChoice] = useState<{ mode: "chat" | "call"; name: string; price: number; person: Person | null; guestId?: string } | null>(null);
+  const [seekerPaidUntil, setSeekerPaidUntil] = useState<string | null>(null);
+  const [paymentsReady, setPaymentsReady] = useState(false);
   const [topic, setTopic] = useState("Just need to talk");
   const [support, setSupport] = useState("Listen only");
   const [strangerNote, setStrangerNote] = useState("I would like to talk with someone when you have a moment.");
@@ -107,6 +130,14 @@ function App() {
   const [chatRequest, setChatRequest] = useState<SessionRequest | null>(null);
   const [aiChatPerson, setAiChatPerson] = useState<Person | null>(null);
   const [context, setContext] = useState("");
+  const [callBrief, setCallBrief] = useState("");
+  const [guestChat, setGuestChat] = useState<{ id: string; name: string } | null>(null);
+  const [randomGuest] = useState(() => {
+    const names = new Set(samplePeople.map(person => person.name));
+    const pool = nearbyStrangerFixtures.filter(item => item.available && !names.has(item.name));
+    const source = pool.length ? pool : nearbyStrangerFixtures.filter(item => item.available);
+    return source[Math.floor(Math.random() * source.length)] || nearbyStrangerFixtures[0];
+  });
   const [shareMode, setShareMode] = useState<"private" | "ask-first">("private");
   const [notice, setNotice] = useState("");
   const [requests, setRequests] = useState<SessionRequest[]>([]);
@@ -195,6 +226,7 @@ function App() {
     }
     api<{ authenticated: boolean; displayName?: string | null; aiConfigured: boolean; encryption?: EncryptionStatus; voiceConfigured?: boolean; calling?: boolean }>("/api/status").then(data => {
       setAuth(data.authenticated);
+      setAuthKnown(true);
       setDisplayName(data.displayName || "");
       setAi(data.aiConfigured);
       setVoiceConfigured(Boolean(data.voiceConfigured || data.calling));
@@ -207,6 +239,11 @@ function App() {
         api<{ requests: SessionRequest[]; incoming?: SessionRequest[] }>("/api/requests").then(result => {
           setRequests(result.requests || []);
           setIncoming(result.incoming || []);
+        }).catch(() => {});
+        api<{ active: boolean; currentPeriodEnd: string | null; paymentsConfigured: boolean }>("/api/subscription").then(result => {
+          setSeekerPaid(Boolean(result.active));
+          setSeekerPaidUntil(result.currentPeriodEnd);
+          setPaymentsReady(Boolean(result.paymentsConfigured));
         }).catch(() => {});
         api<{ profile: EnrollmentProfile | null }>("/api/profile").then(async result => {
           let next = result.profile;
@@ -227,11 +264,12 @@ function App() {
             }
           }
           setProfile(next);
+          if (next?.activeRole === "listener" && !requestedView) setView("arrive");
           if (data.authenticated && !next) setView(current => current === "home" ? "enroll" : current);
           if (next && (intended === "client" || intended === "listener")) setView("arrive");
         }).catch(() => {});
       }
-    }).catch(() => {});
+    }).catch(() => setAuthKnown(true));
   }, []);
 
   useEffect(() => {
@@ -241,8 +279,8 @@ function App() {
         .then(res => {
           if (res.incoming) {
             setIncoming(curr => {
-              if (res.incoming && res.incoming.length > curr.length) {
-                flash("You have a new incoming connection request!");
+              if (res.incoming && res.incoming.length > curr.length && presenceRef.current === "here") {
+                flash("Someone asked to sit with you.");
               }
               return res.incoming || [];
             });
@@ -273,9 +311,11 @@ function App() {
     };
   }, [selected, modal]);
 
-  function go(next: View) {
+  function go(next: View, chairs?: "practise" | "room") {
     const resolved = next === "onboard" ? "enroll" : next === "rehearsal" ? "chairs" : next;
-    if (next === "rehearsal") setChairsFocus("practise");
+    if (chairs) setChairsFocus(chairs);
+    else if (next === "rehearsal") setChairsFocus("practise");
+    else if (resolved === "chairs" && profile?.activeRole === "listener") setChairsFocus("room");
     setView(resolved);
     setMobile(false);
     setNotice("");
@@ -314,7 +354,98 @@ function App() {
       document.getElementById("nearby-match")?.scrollIntoView({ behavior: "smooth", block: "start" });
     }, 40);
   }
+  function seekerNeedsPlan() {
+    return profile?.activeRole !== "listener" && !seekerPaid;
+  }
+
+  async function subscribeSeeker(price?: number) {
+    if (!auth) {
+      setAuthModalOpen(true);
+      return false;
+    }
+    setBusy(true);
+    try {
+      const order = await api<{
+        alreadyActive?: boolean;
+        currentPeriodEnd?: string | null;
+        orderId?: string;
+        amount?: number;
+        currency?: string;
+        keyId?: string;
+      }>("/api/subscription/order", "POST", { amount: price || payChoice?.price || 199 });
+      await loadRazorpay();
+      const Checkout = (window as Window & { Razorpay?: new (options: Record<string, unknown>) => { open: () => void; on: (event: string, handler: () => void) => void } }).Razorpay;
+      if (!Checkout || !order.orderId || !order.keyId) throw new Error("Razorpay checkout did not load.");
+      const paid = await new Promise<boolean>((resolve, reject) => {
+        const checkout = new Checkout({
+          key: order.keyId,
+          amount: order.amount,
+          currency: order.currency,
+          name: "Saathi",
+          description: payChoice ? `${payChoice.mode === "call" ? "Call" : "Chat"} with ${payChoice.name}` : "Seeker month",
+          order_id: order.orderId,
+          handler: (response: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) => {
+            void api<{ active: boolean; currentPeriodEnd: string }>("/api/subscription/verify", "POST", response)
+              .then(saved => {
+                setSeekerPaid(saved.active);
+                setSeekerPaidUntil(saved.currentPeriodEnd);
+                resolve(true);
+              })
+              .catch(reject);
+          },
+          modal: { ondismiss: () => resolve(false) },
+          theme: { color: "#3f8f62" },
+        });
+        checkout.on("payment.failed", () => reject(new Error("The payment did not complete.")));
+        checkout.open();
+      });
+      return paid;
+    } catch (error) {
+      flash((error as Error).message);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function beginSit(choice: { mode: "chat" | "call"; name: string; person: Person | null; guestId?: string }) {
+    setPayChoice(null);
+    if (choice.person) {
+      setGuestChat(null);
+      dmWithPersona(choice.person);
+      return;
+    }
+    if (choice.guestId) {
+      setAiChatPerson(null);
+      setGuestChat({ id: choice.guestId, name: choice.name });
+      setCallBrief(context.trim());
+    }
+  }
+
+  function askToSit(choice: { mode: "chat" | "call"; name: string; price: number; person: Person | null; guestId?: string }) {
+    if (!auth) {
+      setAuthModalRole("client");
+      setAuthModalOpen(true);
+      flash("Sign in as a Seeker, then the amount opens.");
+      return;
+    }
+    setPayChoice(choice);
+  }
+
+  async function confirmSitPayment() {
+    const choice = payChoice;
+    if (!choice) return;
+    setPayChoice(null);
+    const paid = await subscribeSeeker(choice.price);
+    if (paid) beginSit(choice);
+  }
+
   async function startCall(requestId: string, media: "voice" | "video" = "voice") {
+    if (seekerNeedsPlan()) {
+      flash("Subscribe to the Seeker month before a voice or video visit.");
+      go("arrive");
+      return;
+    }
     setBusy(true);
     try {
       const result = await api<{ call: PublicCall }>("/api/calls", "POST", {
@@ -324,9 +455,24 @@ function App() {
       });
       setActiveCall(result.call);
       setChatRequest(null);
-      flash(media === "video"
-        ? "Video room is ringing. Camera stays off until you Join — Meet-style browser call."
-        : "Voice room is ringing. Microphone stays off until you Join.");
+      const known = [...requests, ...incoming].find(item => item.id === requestId);
+      const brief = (known?.context || context || "").trim();
+      setCallBrief(brief);
+      if (brief) {
+        void fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ requestId, text: `What I want to talk about:\n${brief}` }),
+        }).catch(() => {});
+      }
+      const roomLine = result.call.livekit
+        ? media === "video"
+          ? "Video room is open. Stay in it. The other person joins this same room."
+          : "Voice room is open. Stay in it. The other person joins this same room."
+        : media === "video"
+          ? "Video room is ringing. Camera stays off until you Join."
+          : "Voice room is ringing. Microphone stays off until you Join.";
+      flash(brief ? `${roomLine} Your note is with them, so you can talk about it.` : roomLine);
     } catch (error) {
       flash((error as Error).message);
     } finally {
@@ -341,6 +487,8 @@ function App() {
     fullName?: string;
     displayName?: string;
     activeRole?: EnrollmentRole;
+    listenerEnrolled?: boolean;
+    presence?: ChairPresence;
     pairingCode?: string;
     initialMood?: MoodKind;
     initialReflection?: string;
@@ -348,12 +496,14 @@ function App() {
     setAuth(true);
     const name = user.fullName || user.displayName || user.email.split("@")[0] || "User";
     setDisplayName(name);
+    const companionLogin = user.activeRole === "listener";
     setProfile({
       displayName: name,
       clientEnrolled: true,
-      listenerEnrolled: user.activeRole === "listener",
+      listenerEnrolled: Boolean(user.listenerEnrolled) || companionLogin,
       activeRole: user.activeRole || "client",
       pairingCode: user.pairingCode || null,
+      presence: user.presence || (companionLogin ? "here" : "away"),
       updatedAt: new Date().toISOString(),
     });
 
@@ -380,8 +530,26 @@ function App() {
       }
     }
 
-    flash(`Welcome, ${name}.`);
-    go("home");
+    if (!companionLogin) {
+      api<{ active: boolean; currentPeriodEnd: string | null; paymentsConfigured: boolean }>("/api/subscription").then(result => {
+        setSeekerPaid(Boolean(result.active));
+        setSeekerPaidUntil(result.currentPeriodEnd);
+        setPaymentsReady(Boolean(result.paymentsConfigured));
+      }).catch(() => {});
+    }
+    flash(companionLogin ? `Welcome, ${name}. Your chair is turned.` : `Welcome, ${name}.`);
+    if (companionLogin) {
+      setChairsFocus("room");
+      go("arrive");
+    } else {
+      go("home");
+    }
+  }
+
+  function setPresence(next: ChairPresence) {
+    setProfile(current => current ? { ...current, presence: next } : current);
+    api("/api/profile", "PATCH", { presence: next }).catch(() => {});
+    flash(next === "here" ? "You are here for a while." : "The chair is folded. Requests will wait.");
   }
 
   async function handleSignOut() {
@@ -394,6 +562,8 @@ function App() {
     setAuth(false);
     setDisplayName("");
     setProfile(null);
+    setSeekerPaid(false);
+    setSeekerPaidUntil(null);
     setContext("");
     setUserMood(null);
     try {
@@ -446,6 +616,11 @@ function App() {
       flash("Sign in to ask a companion to talk with you.");
       return;
     }
+    if (seekerNeedsPlan()) {
+      flash("Subscribe to the Seeker month before asking a companion to sit.");
+      go("arrive");
+      return;
+    }
     if (!pairingCode.trim()) {
       flash("Ask someone for their invite code, or open Two chairs and share your room code with a companion.");
       return;
@@ -462,6 +637,22 @@ function App() {
       setRequests(current => [result.request, ...current.filter(item => item.id !== result.request.id)]);
       setPairingCode("");
       flash(result.notice || "Request saved. After they accept, you can open voice or chat.");
+    } catch (error) {
+      flash((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function closeVisit(id: string) {
+    setBusy(true);
+    try {
+      const result = await api<{ request: SessionRequest }>("/api/requests", "PATCH", { id, action: "close" });
+      setRequests(current => current.map(item => item.id === id ? result.request : item));
+      setIncoming(current => current.map(item => item.id === id ? result.request : item));
+      setActiveCall(null);
+      setChatRequest(null);
+      flash("This visit is closed. Either of you can start another.");
     } catch (error) {
       flash((error as Error).message);
     } finally {
@@ -596,12 +787,16 @@ function App() {
   }
 
   const accepted = requests.filter(item => item.status === "accepted");
+  const companion = profile?.activeRole === "listener";
+  const presenceRef = useRef(chairPresence(profile));
+  presenceRef.current = chairPresence(profile);
 
   return (
     <div className="site-shell">
       <NeedAMoment
         go={go}
         enrolled={Boolean(profile?.clientEnrolled || profile?.listenerEnrolled)}
+        companion={companion}
         onPhrasePreview={(nextPhrase, person) => {
           setPhrase(nextPhrase);
           setPhrasePerson(person);
@@ -632,10 +827,9 @@ function App() {
       <header className="header">
         <button className="brand" onClick={() => go("home")} aria-label="Saathi home"><span className="brand-mark"><i/><i/></span>saathi<span className="brand-dot">.</span></button>
         <nav className={mobile ? "main-nav open" : "main-nav"} aria-label="Main navigation">
-          <button className={view === "arrive" ? "active" : ""} onClick={() => go("arrive")}>Your visit</button>
           <button className={view === "connect" || view === "strangers" ? "active" : ""} onClick={() => go("connect")}>Listen</button>
           <button className={view === "circles" ? "active" : ""} onClick={() => go("circles")}>Circles</button>
-          <button className={view === "chairs" ? "active" : ""} onClick={() => { setChairsFocus("practise"); go("chairs"); }}>Two chairs</button>
+          <button className={view === "chairs" ? "active" : ""} onClick={() => go("chairs")}>Two chairs</button>
         </nav>
         <div className="header-actions">
           <button
@@ -661,15 +855,8 @@ function App() {
           </button>
           {auth ? (
             <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-              {profile && (profile.clientEnrolled || profile.listenerEnrolled) ? (
-                <div className="role-switch" role="group" aria-label="Active role">
-                  {profile.clientEnrolled && (
-                    <button className={profile.activeRole === "client" ? "active" : ""} onClick={() => switchRole("client")}>{ROLE_LABELS.client.short}</button>
-                  )}
-                  {profile.listenerEnrolled && (
-                    <button className={profile.activeRole === "listener" ? "active" : ""} onClick={() => switchRole("listener")}>{ROLE_LABELS.listener.short}</button>
-                  )}
-                </div>
+              {profile?.activeRole && (profile.clientEnrolled || profile.listenerEnrolled) ? (
+                <span className="role-mark">{ROLE_LABELS[profile.activeRole].short}</span>
               ) : null}
               <button
                 type="button"
@@ -736,6 +923,14 @@ function App() {
               <img src="/assets/saath-garden-hero.png" alt="A quiet garden courtyard with two empty chairs and soft natural light"/>
               <div className="art-caption"><span className="small-dot"/> Two chairs. Room to arrive slowly.</div>
             </div>
+            {authKnown && !auth && (
+              <div className="hero-welcome" aria-hidden="true">
+                <div className="hero-welcome-walker">
+                  <p className="hero-welcome-bubble">Welcome</p>
+                  <span className="hero-welcome-emoji">👋</span>
+                </div>
+              </div>
+            )}
             <svg className="thread" viewBox="0 0 400 120" aria-hidden="true"><path d="M0 95 C95 140 230 15 200 20 C150 28 195 120 400 0"/></svg>
           </section>
           <section className="topic-strip">
@@ -744,8 +939,8 @@ function App() {
               <button onClick={() => go("arrive")}><span className="topic-icon tint-0"><Heart size={18}/></span>Your visit<ArrowUpRight className="pill-arrow" size={14}/></button>
               <button onClick={() => go("connect")}><span className="topic-icon tint-1"><MessageCircle size={18}/></span>Listen<ArrowUpRight className="pill-arrow" size={14}/></button>
               <button onClick={() => go("circles")}><span className="topic-icon tint-2"><Users size={18}/></span>Circles<ArrowUpRight className="pill-arrow" size={14}/></button>
-              <button onClick={() => { setChairsFocus("practise"); go("chairs"); }}><span className="topic-icon tint-2"><Sparkles size={18}/></span>Practise first<ArrowUpRight className="pill-arrow" size={14}/></button>
-              <button onClick={() => { setChairsFocus("room"); go("chairs"); }}><span className="topic-icon tint-3"><Armchair size={18}/></span>Two chairs<ArrowUpRight className="pill-arrow" size={14}/></button>
+              <button onClick={() => go("chairs", companion ? "room" : "practise")}><span className="topic-icon tint-2"><Sparkles size={18}/></span>{companion ? "Listener chair" : "Practise first"}<ArrowUpRight className="pill-arrow" size={14}/></button>
+              <button onClick={() => go("chairs", "room")}><span className="topic-icon tint-3"><Armchair size={18}/></span>Two chairs<ArrowUpRight className="pill-arrow" size={14}/></button>
             </div>
           </section>
           <section className="section pathways">
@@ -768,7 +963,7 @@ function App() {
       ) : (
         <main className="workspace">
           {/* Real-time Incoming Companion Request / Call Alert Banner */}
-          {incoming.filter(item => item.status === "pending").length > 0 && (
+          {companion && chairPresence(profile) === "here" && incoming.filter(item => item.status === "pending").length > 0 && (
             <aside
               role="alert"
               style={{
@@ -879,6 +1074,11 @@ function App() {
               onTalkWithPersona={talkWithPersona}
               onAskForPerson={askForPerson}
               onStartCall={startCall}
+              onOpenChat={item => { setActiveCall(null); setAiChatPerson(null); setChatRequest(item); }}
+              onCloseVisit={id => { void closeVisit(id); }}
+              onActIncoming={(id, action) => { void actOnIncoming(id, action); }}
+              onPresence={setPresence}
+              busy={busy}
             />
           )}
           {view === "arrive" && activeCall && (
@@ -887,6 +1087,7 @@ function App() {
               onChange={setActiveCall}
               onEnded={() => setActiveCall(null)}
               onNotice={flash}
+              sharedContext={callBrief}
             />
           )}
           {view === "arrive" && chatRequest && (
@@ -939,15 +1140,52 @@ function App() {
           )}
 
           {view === "circles" && (
-            <PeerCircles
-              auth={auth}
-              displayName={displayName}
+            <>
+              <MotivatingFeed onOpen={next => go(next)} />
+              <PeerCircles
+                auth={auth}
+                displayName={displayName}
+                onNotice={flash}
+                onOpenAuth={() => setAuthModalOpen(true)}
+              />
+            </>
+          )}
+
+          {view === "connect" && companion && profile && (
+            <CompanionChair
+              profile={profile}
+              incoming={incoming}
+              busy={busy}
+              onPresence={setPresence}
+              onAccept={id => { void actOnIncoming(id, "accept"); }}
+              onDecline={id => { void actOnIncoming(id, "decline"); }}
+              onJoinVoice={id => { void startCall(id, "voice"); }}
+              onJoinVideo={id => { void startCall(id, "video"); }}
+              onOpenChat={item => { setActiveCall(null); setAiChatPerson(null); setChatRequest(item); }}
+              onCloseVisit={id => { void closeVisit(id); }}
+              onSit={() => go("chairs")}
+            />
+          )}
+          {view === "connect" && companion && activeCall && (
+            <CallRoom
+              call={activeCall}
+              onChange={setActiveCall}
+              onEnded={() => setActiveCall(null)}
+              onNotice={flash}
+              sharedContext={callBrief}
+            />
+          )}
+          {view === "connect" && companion && chatRequest && (
+            <StrangerChat
+              requestId={chatRequest.id}
+              peerName="Seeker"
+              onClose={() => setChatRequest(null)}
               onNotice={flash}
               onOpenAuth={() => setAuthModalOpen(true)}
             />
           )}
 
-          {view === "connect" && (
+          {view === "connect" && !companion && (
             <div className="listen-shell">
               <section className="listen-hero">
                 <div className="listen-hero-media">
@@ -960,10 +1198,10 @@ function App() {
                 <div className="listen-hero-copy">
                   <div className="eyebrow">LISTEN · THEN ACT</div>
                   <h1>A quiet companion<br/>when you need to <em>speak.</em></h1>
-                  <p>Choose a companion nearby when you are ready. People who fit what you answered appear only after that.</p>
+                  <p>See the recommended companions and the session price for each one.</p>
                   <div className="listen-hero-actions">
-                    <button className="button" type="button" onClick={revealNearby}>
-                      Choose a companion nearby <ArrowRight size={17}/>
+                    <button className="button" type="button" onClick={() => document.getElementById("strangers")?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+                      Recommended companions <ArrowRight size={17}/>
                     </button>
                   </div>
                 </div>
@@ -990,88 +1228,115 @@ function App() {
               <StoryMoments stories={caseStudies} />
 
               <section className="stranger-accordion" id="strangers">
-                <button
-                  type="button"
-                  className="stranger-accordion-toggle"
-                  onClick={revealNearby}
-                >
+                <div className="stranger-accordion-toggle">
                   <span>
                     <Users size={18} strokeWidth={1.5}/>
-                    <strong>Talk to a companion</strong>
-                    <em>Nearby list · same situation · auto-match</em>
+                    <strong>Your companion</strong>
+                    <em>Chat or call</em>
                   </span>
-                  <span className="stranger-accordion-chevron">{strangerOpen ? "Matches open" : "Choose nearby"}</span>
-                </button>
+                </div>
                 <div className="stranger-accordion-body stranger-teaser">
-                  <p className="small-print">
-                    Choose someone in your radius, match with a similar situation, or reconnect later.
-                    Invite-code requests still work below for people you already know.
-                  </p>
-                  <button className="button" type="button" onClick={() => go("strangers")}>
-                    Choose a companion nearby <ArrowRight size={16}/>
-                  </button>
-                  <div className="two-column" style={{ marginTop: 18 }}>
-                    <section className="plain-panel meet-panel">
-                      <h3>Invite code (optional)</h3>
-                      <label htmlFor="stranger-note">What you'd like them to know
-                        <textarea id="stranger-note" value={strangerNote} onChange={event => setStrangerNote(event.target.value)} maxLength={500} rows={3}/>
-                      </label>
-                      <label htmlFor="pairing-code">Their invite code
-                        <input id="pairing-code" value={pairingCode} onChange={event => setPairingCode(event.target.value.toUpperCase())} maxLength={6} placeholder="AB23CD"/>
-                      </label>
-                      <div className="meet-mode-grid stranger-mode-grid" role="radiogroup" aria-label="Companion connection mode">
-                        {([
-                          ["voice", "Voice", Phone],
-                          ["chat", "Chat", MessageCircle],
-                        ] as ["voice" | "chat", string, typeof Phone][]).map(([id, title, Icon]) => (
-                          <button
-                            key={id}
-                            type="button"
-                            role="radio"
-                            aria-checked={strangerMode === id}
-                            className={"meet-mode-card" + (strangerMode === id ? " selected" : "")}
-                            onClick={() => setStrangerMode(id)}
-                          >
-                            <Icon size={18} strokeWidth={1.4}/>
-                            <strong>{title}</strong>
-                          </button>
-                        ))}
-                      </div>
-                      <div className="inline-actions">
-                        <button className="button" type="button" disabled={busy || pairingCode.trim().length !== 6} onClick={connectStranger}>
-                          {busy ? "Sending..." : strangerMode === "chat" ? "Ask to chat" : "Ask for voice"}
-                        </button>
-                      </div>
-                      {!auth && <button type="button" className="text-button" onClick={() => setAuthModalOpen(true)}>Sign in first</button>}
-                    </section>
-                    <section className="plain-panel meet-panel">
-                      <h3>If you companion</h3>
-                      {profile?.pairingCode ? (
-                        <p className="pairing-code">Your invite code <strong>{profile.pairingCode}</strong></p>
-                      ) : (
-                        <button className="text-button" type="button" onClick={() => go("enroll")}>Enroll as a {ROLE_LABELS.listener.short}</button>
-                      )}
-                      {incoming.length ? incoming.map(item => (
-                        <div className="request-row" key={item.id}>
-                          <div><strong>{item.topic}</strong><span>{item.status}</span></div>
-                          {item.status === "pending" && profile?.listenerEnrolled && (
-                            <div className="inline-actions">
-                              <button className="quiet" type="button" disabled={busy} onClick={() => actOnIncoming(item.id, "accept")}>Accept</button>
-                              <button className="quiet" type="button" disabled={busy} onClick={() => actOnIncoming(item.id, "decline")}>Decline</button>
-                            </div>
-                          )}
-                          {item.status === "accepted" && (
-                            <div className="inline-actions">
-                              <button className="quiet" type="button" disabled={busy} onClick={() => void startCall(item.id, "voice")}>Join voice</button>
-                              <button className="quiet" type="button" onClick={() => { setActiveCall(null); setAiChatPerson(null); setChatRequest(item); }}>Open DM</button>
-                            </div>
-                          )}
-                        </div>
-                      )) : <p className="small-print">No requests yet.</p>}
-                    </section>
+                  <div className="listen-connect-intro">
+                    <h3>Connect with someone</h3>
+                    <p>Choose who to sit with. Write what you want them to know. When you connect, that note is shared so you can talk about it.</p>
+                    <ol>
+                      <li>Pick an AI companion, or the guest beside them.</li>
+                      <li>Chat. After three minutes, Saathi suggests someone else to sit with.</li>
+                      <li>On a call, your note is already with the person who joined.</li>
+                    </ol>
+                    <label className="listen-invite-field" htmlFor="talk-about">
+                      <span>What you want to talk about</span>
+                      <textarea id="talk-about" value={context} onChange={event => setContext(event.target.value)} maxLength={4000} rows={3} placeholder="A few lines they can read before you speak."/>
+                    </label>
                   </div>
+                  <section className="listen-invite" aria-label="Your companion">
+                    <div className="listen-invite-head">
+                      <h3>Your companion</h3>
+                    </div>
+                    <div className="listen-your-companion">
+                      {samplePeople.map(person => (
+                        <div key={person.id} className="listen-recommend-row">
+                          <span>
+                            <strong>{person.name}</strong>
+                            <span className="small-print">{person.specialty}</span>
+                          </span>
+                          <span className="listen-recommend-actions">
+                            <button type="button" className="outline-button" onClick={() => askToSit({ mode: "chat", name: person.name, price: person.price, person })}>Chat</button>
+                            <button type="button" className="button" onClick={() => askToSit({ mode: "call", name: person.name, price: person.price, person })}>Call</button>
+                          </span>
+                        </div>
+                      ))}
+                      <div className="listen-recommend-row">
+                        <span>
+                          <strong>{randomGuest.name}</strong>
+                          <span className="small-print">Guest · {randomGuest.situation}</span>
+                        </span>
+                        <span className="listen-recommend-actions">
+                          <button type="button" className="outline-button" onClick={() => askToSit({ mode: "chat", name: randomGuest.name, price: 199, person: null, guestId: randomGuest.id })}>Chat</button>
+                          <button type="button" className="button" onClick={() => askToSit({ mode: "call", name: randomGuest.name, price: 199, person: null, guestId: randomGuest.id })}>Call</button>
+                        </span>
+                      </div>
+                    </div>
+                  </section>
                 </div>
               </section>
+
+              {aiChatPerson && (
+                <section className="ai-dm-shell">
+                  <header className="ai-dm-head">
+                    <SaathCharacter name={aiChatPerson.characterKey || "mira"} size={64} alt="" />
+                    <div>
+                      <span className="companion-badge">AI companion</span>
+                      <h3>{aiChatPerson.name}</h3>
+                      <p className="small-print">{aiChatPerson.tag}</p>
+                    </div>
+                  </header>
+                  <StrangerChat
+                    requestId={`ai-dm-${aiChatPerson.id}`}
+                    peerName={aiChatPerson.name}
+                    openingContext={context.trim()}
+                    referral={{
+                      name: randomGuest.name,
+                      reason: `${randomGuest.name} is a guest who can sit with what you have been saying. ${randomGuest.situation}`,
+                      onConnect: () => {
+                        setAiChatPerson(null);
+                        setGuestChat({ id: randomGuest.id, name: randomGuest.name });
+                        setCallBrief(context.trim());
+                      },
+                    }}
+                    onClose={() => setAiChatPerson(null)}
+                    onNotice={flash}
+                    onOpenAuth={() => setAuthModalOpen(true)}
+                  />
+                </section>
+              )}
+              {guestChat && (
+                <section className="ai-dm-shell">
+                  <header className="ai-dm-head">
+                    <div>
+                      <span className="companion-badge">Random guest</span>
+                      <h3>{guestChat.name}</h3>
+                      <p className="small-print">{randomGuest.situation}</p>
+                    </div>
+                  </header>
+                  <StrangerChat
+                    requestId={`guest-${guestChat.id}`}
+                    peerName={guestChat.name}
+                    openingContext={context.trim()}
+                    referral={{
+                      name: samplePeople[0]?.name || "Mira",
+                      reason: "An AI companion can stay with this if you want to keep talking.",
+                      onConnect: () => {
+                        setGuestChat(null);
+                        dmWithPersona(samplePeople[0]);
+                      },
+                    }}
+                    onClose={() => setGuestChat(null)}
+                    onNotice={flash}
+                    onOpenAuth={() => setAuthModalOpen(true)}
+                  />
+                </section>
+              )}
 
               {strangerOpen && (
                 <section className="listen-block" id="nearby-match">
@@ -1112,25 +1377,6 @@ function App() {
                     <button className="outline-button" type="button" onClick={doTheTask}>Open the call</button>
                     <button className="text-button" type="button" onClick={() => go("intro")}>Update your answers</button>
                   </div>
-                  {aiChatPerson && (
-                    <section className="ai-dm-shell">
-                      <header className="ai-dm-head">
-                        <SaathCharacter name={aiChatPerson.characterKey || "mira"} size={64} alt="" />
-                        <div>
-                          <span className="companion-badge">Fictional AI companion</span>
-                          <h3>{aiChatPerson.name}</h3>
-                          <p className="small-print">{aiChatPerson.tag}</p>
-                        </div>
-                      </header>
-                      <StrangerChat
-                        requestId={`ai-dm-${aiChatPerson.id}`}
-                        peerName={aiChatPerson.name}
-                        onClose={() => setAiChatPerson(null)}
-                        onNotice={flash}
-                        onOpenAuth={() => setAuthModalOpen(true)}
-                      />
-                    </section>
-                  )}
                   {activeCall && (
                     <section id="call-result" className="plain-panel">
                       <h3>Call with {connectedName || activeCall.guestName}</h3>
@@ -1140,6 +1386,7 @@ function App() {
                         onChange={setActiveCall}
                         onEnded={() => setActiveCall(null)}
                         onNotice={flash}
+                        sharedContext={callBrief}
                       />
                     </section>
                   )}
@@ -1213,6 +1460,7 @@ function App() {
                   onChange={setActiveCall}
                   onEnded={() => setActiveCall(null)}
                   onNotice={flash}
+                  sharedContext={callBrief}
                 />
               )}
             </>
@@ -1294,7 +1542,7 @@ function App() {
                   flash("Request cancelled.");
                 } catch (error) { flash((error as Error).message); }
               }}
-              onStartCall={id => { void startCall(id); }}
+              onStartCall={(id, media) => { void startCall(id, media); }}
               onWorkTogether={() => { setChairsFocus("room"); go("chairs"); }}
               onOpenIntro={() => go("intro")}
               onOpenQuiet={() => ambient.openPanel()}
@@ -1312,6 +1560,7 @@ function App() {
           <button className="brand" onClick={() => go("home")}><span className="brand-mark"><i/><i/></span>saathi<span className="brand-dot">.</span></button>
           <span className="footer-tagline">Someone alongside you.</span>
           <div>
+            <button onClick={() => go("arrive")}>About our product</button>
             <button onClick={() => setModal("approach")}>Our approach</button>
             <button onClick={() => go("enroll")}>Enroll</button>
             <button onClick={() => setModal("privacy")}>Privacy</button>
@@ -1394,6 +1643,21 @@ function App() {
               </>
             )}
           </section>
+        </div>
+      )}
+
+      {payChoice && (
+        <div className="pay-sheet" role="dialog" aria-modal="true" aria-labelledby="pay-sheet-title">
+          <div className="pay-sheet-card">
+            <h2 id="pay-sheet-title">{payChoice.mode === "call" ? "Call" : "Chat"} with {payChoice.name}</h2>
+            <p className="pay-sheet-amount">₹{payChoice.price}</p>
+            <div className="pay-sheet-actions">
+              <button type="button" className="button" disabled={busy} onClick={() => { void confirmSitPayment(); }}>
+                {busy ? "Opening payment…" : "Continue"}
+              </button>
+              <button type="button" className="outline-button" disabled={busy} onClick={() => setPayChoice(null)}>Not now</button>
+            </div>
+          </div>
         </div>
       )}
 

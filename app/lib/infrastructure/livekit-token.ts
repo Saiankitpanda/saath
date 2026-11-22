@@ -12,6 +12,7 @@ export async function mintLiveKitToken(input: {
   name: string;
   room: string;
   ttlSeconds?: number;
+  audioOnly?: boolean;
 }): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
   const header = encode(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
@@ -27,6 +28,7 @@ export async function mintLiveKitToken(input: {
       canPublish: true,
       canSubscribe: true,
       canPublishData: true,
+      ...(input.audioOnly ? { canPublishSources: ['microphone'] } : {}),
     },
   }));
   const key = await crypto.subtle.importKey(

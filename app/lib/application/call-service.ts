@@ -1,5 +1,6 @@
 import { isSampleProviderId } from '../domain.ts';
 import { mintLiveKitToken } from '../infrastructure/livekit-token.ts';
+import { createOrGetVideoRoom } from '../server/video-service.ts';
 import { AppError } from './errors.ts';
 import type {
   CallMedia,
@@ -23,7 +24,7 @@ export function publicCall(record: CallRecord, actorId: OwnerId, livekit: Public
   const dailyUrl = record.livekitRoom?.startsWith('http')
     ? record.livekitRoom
     : `https://meet.jit.si/saath-${roomKey}`;
-  const meetLink = 'https://meet.google.com/new?authuser=0';
+  const meetLink = dailyUrl.startsWith('http') ? dailyUrl : 'https://meet.google.com/new?authuser=0';
 
   return {
     id: record.id,
@@ -172,7 +173,16 @@ export class CallService {
   ): Promise<{ call: PublicCall }> {
     if (!actorId) throw new AppError(401, 'Sign in to start a call.', 'AUTH_REQUIRED');
     const existing = await this.calls.findOpenBySource(input.source, input.sourceId);
-    if (existing) return { call: await this.present(existing, actorId) };
+    if (existing) {
+      const row = existing.media === input.media
+        ? existing
+        : await this.calls.save({
+          ...existing,
+          media: input.media,
+          updatedAt: new Date(this.now()).toISOString(),
+        });
+      return { call: await this.present(row, actorId) };
+    }
     const livekit = this.livekitReady();
     const record: CallRecord = {
       id: this.createId(),
@@ -216,10 +226,17 @@ export class CallService {
           identity: ownerId,
           name: record.hostId === ownerId ? record.hostName : record.guestName,
           room: record.livekitRoom,
+          audioOnly: record.media === 'voice',
         }),
       };
     }
-    return publicCall(record, ownerId, livekit);
+    const call = publicCall(record, ownerId, livekit);
+    if (record.media === 'video' && record.status !== 'ended') {
+      const room = await createOrGetVideoRoom(record.code);
+      if (room.dailyUrl) call.dailyUrl = room.dailyUrl;
+      if (room.meetUrl) call.meetLink = room.meetUrl;
+    }
+    return call;
   }
 
   private async uniqueCode() {

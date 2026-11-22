@@ -18,6 +18,15 @@ export const aiUsage = sqliteTable('ai_usage', {
   id: text('id').primaryKey(), ownerId: text('owner_id').notNull(),
   windowStart: text('window_start').notNull(), calls: integer('calls').notNull().default(0),
 });
+export const seekerSubscriptions = sqliteTable('seeker_subscriptions', {
+  ownerId: text('owner_id').primaryKey(),
+  plan: text('plan').notNull(),
+  status: text('status').notNull(),
+  orderId: text('order_id').notNull(),
+  paymentId: text('payment_id').notNull(),
+  currentPeriodEnd: text('current_period_end').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
 export const profiles = sqliteTable('profiles', {
   ownerId: text('owner_id').primaryKey(),
   displayName: text('display_name').notNull().default(''),
@@ -25,6 +34,7 @@ export const profiles = sqliteTable('profiles', {
   listenerEnrolled: integer('listener_enrolled').notNull().default(0),
   activeRole: text('active_role').notNull().default('client'),
   pairingCode: text('pairing_code'),
+  presence: text('presence').notNull().default('away'),
   updatedAt: text('updated_at').notNull(),
 }, table => [uniqueIndex('profiles_pairing_idx').on(table.pairingCode)]);
 export const chairSessions = sqliteTable('chair_sessions', {

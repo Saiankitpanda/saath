@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { getDb } from '@/db';
 import { profiles } from '@/db/schema';
-import type { EnrollmentRole, OwnerId, ProfileRecord, ProfileRepository } from '../application/ports';
+import type { ChairPresence, EnrollmentRole, OwnerId, ProfileRecord, ProfileRepository } from '../application/ports';
 
 function asRecord(row: typeof profiles.$inferSelect): ProfileRecord {
   return {
@@ -11,6 +11,7 @@ function asRecord(row: typeof profiles.$inferSelect): ProfileRecord {
     listenerEnrolled: Boolean(row.listenerEnrolled),
     activeRole: row.activeRole as EnrollmentRole,
     pairingCode: row.pairingCode,
+    presence: (row.presence === 'here' ? 'here' : 'away') as ChairPresence,
     updatedAt: row.updatedAt,
   };
 }
@@ -40,6 +41,7 @@ export class D1ProfileRepository implements ProfileRepository {
       listenerEnrolled: record.listenerEnrolled ? 1 : 0,
       activeRole: record.activeRole,
       pairingCode: record.pairingCode,
+      presence: record.presence,
       updatedAt: record.updatedAt,
     }).onConflictDoUpdate({
       target: profiles.ownerId,
@@ -49,6 +51,7 @@ export class D1ProfileRepository implements ProfileRepository {
         listenerEnrolled: record.listenerEnrolled ? 1 : 0,
         activeRole: record.activeRole,
         pairingCode: record.pairingCode,
+        presence: record.presence,
         updatedAt: record.updatedAt,
       },
     });

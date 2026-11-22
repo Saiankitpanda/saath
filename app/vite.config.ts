@@ -46,8 +46,9 @@ export default defineConfig(async ({ command }) => {
 
   return {
     server: {
+      allowedHosts: true,
       ...(managedLinux
-        ? { host: "0.0.0.0", allowedHosts: ["terminal.local"] }
+        ? { host: "0.0.0.0", allowedHosts: true }
         : {}),
       ...(isCodexSeatbeltSandbox
         ? { watch: { useFsEvents: false, usePolling: true } }

@@ -5,19 +5,29 @@ import { MessageCircle, Send } from 'lucide-react';
 
 type Message = { id: string; from: 'you' | 'them'; text: string; at: string };
 
+type Referral = {
+  name: string;
+  reason: string;
+  onConnect: () => void;
+};
+
 type Props = {
   requestId: string;
   peerName: string;
   onClose: () => void;
   onNotice: (message: string) => void;
   onOpenAuth?: () => void;
+  openingContext?: string;
+  referral?: Referral | null;
 };
 
-export default function StrangerChat({ requestId, peerName, onClose, onNotice, onOpenAuth }: Props) {
+export default function StrangerChat({ requestId, peerName, onClose, onNotice, onOpenAuth, openingContext, referral }: Props) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
+  const [referReady, setReferReady] = useState(false);
   const currentUserIdRef = useRef<string | null>(null);
+  const postedContextRef = useRef('');
 
   const fetchLiveMessages = async () => {
     try {
@@ -47,6 +57,25 @@ export default function StrangerChat({ requestId, peerName, onClose, onNotice, o
     }, 2500);
     return () => clearInterval(interval);
   }, [requestId]);
+
+  useEffect(() => {
+    setReferReady(false);
+    const timer = window.setTimeout(() => setReferReady(true), 3 * 60 * 1000);
+    return () => window.clearTimeout(timer);
+  }, [requestId]);
+
+  useEffect(() => {
+    const note = (openingContext || '').trim();
+    if (!note) return;
+    const key = `${requestId}:${note}`;
+    if (postedContextRef.current === key) return;
+    postedContextRef.current = key;
+    void fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ requestId, text: `What I want to talk about:\n${note}` }),
+    }).then(() => fetchLiveMessages()).catch(() => {});
+  }, [requestId, openingContext]);
 
   async function send() {
     const text = draft.trim();
@@ -92,6 +121,19 @@ export default function StrangerChat({ requestId, peerName, onClose, onNotice, o
         </div>
         <button type="button" className="quiet" onClick={onClose}>Close chat</button>
       </div>
+      {openingContext?.trim() && (
+        <div className="chat-context-note">
+          <strong>Talk about this</strong>
+          <p>{openingContext.trim()}</p>
+        </div>
+      )}
+      {referReady && referral && (
+        <div className="chat-referral">
+          <strong>Someone to sit with next</strong>
+          <p>{referral.reason}</p>
+          <button type="button" className="button" onClick={referral.onConnect}>Connect with {referral.name}</button>
+        </div>
+      )}
       <div className="stranger-chat-log" aria-live="polite">
         {!messages.length ? (
           <div className="stranger-chat-empty">

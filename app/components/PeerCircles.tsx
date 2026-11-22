@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, HeartHandshake, Leaf, MessageCircle, RefreshCw, Send, ShieldCheck, Users } from 'lucide-react';
+import { ArrowRight, Leaf, MessageCircle, RefreshCw, Send } from 'lucide-react';
 import {
   addCirclePost,
   addSecretComment,
@@ -366,31 +366,18 @@ export default function PeerCircles({ auth, displayName, onNotice, onOpenAuth }:
   }
 
   return (
-    <div className="peers-shell">
-      <header className="peers-hero">
+    <div className="peers-shell" id="peer-circles">
+      <header className="peers-hero peers-hero-easy">
         <div>
           <div className="eyebrow">PEER CIRCLES</div>
-          <h1>Find people who have<br/>been through <em>something like it.</em></h1>
-          <p>
-            Share a story in three parts: mention what it is about, tell it, then explain what you want understood.
-            Read the circle the same way, and answer when you recognise it. Peer support — not therapy, not an emergency service.
-          </p>
-          <div className="peers-pill-row">
-            <span><Users size={14}/> Same lived theme</span>
-            <span><MessageCircle size={14}/> Secrets & thoughts</span>
-            <span><ShieldCheck size={14}/> Share only what you choose</span>
-          </div>
-        </div>
-        <aside className="peers-hero-note">
-          <HeartHandshake size={22} strokeWidth={1.5}/>
-          <h2>How it works</h2>
-          <ol>
-            <li>Pick a circle that matches what you carry.</li>
-            <li>Read stories: the mention, the story, the explanation.</li>
-            <li>Post your own the same way, or say what you understood.</li>
+          <h1>Three steps. One circle.</h1>
+          <ol className="peers-easy-steps">
+            <li>Pick a circle.</li>
+            <li>Read one story.</li>
+            <li>Reply, or post your own in three short boxes.</li>
           </ol>
-          <p className="small-print">Preview stays in this browser until signup sync lands.</p>
-        </aside>
+          <p className="small-print">Peer support. Not therapy, and not an emergency service.</p>
+        </div>
       </header>
 
       <section className="peers-joined-board" aria-label="Communities you have joined">
@@ -575,6 +562,17 @@ export default function PeerCircles({ auth, displayName, onNotice, onOpenAuth }:
                         </button>
                       </div>
                     )}
+                    <div className="peers-feed" aria-live="polite">
+                      {(secretComments.length ? secretComments : listSecretComments(active.id, activeSecret.id)).map(comment => (
+                        <article key={comment.id} className="peers-post">
+                          <header>
+                            <strong>{comment.authorLabel}</strong>
+                            <span>{new Date(comment.createdAt).toLocaleString()}</span>
+                          </header>
+                          <p>{comment.body}</p>
+                        </article>
+                      ))}
+                    </div>
                     <div className="peers-composer">
                       <label htmlFor="secret-comment">Share a thought or comment</label>
                       <textarea
@@ -591,17 +589,6 @@ export default function PeerCircles({ auth, displayName, onNotice, onOpenAuth }:
                           Comment <Send size={15}/>
                         </button>
                       </div>
-                    </div>
-                    <div className="peers-feed" aria-live="polite">
-                      {(secretComments.length ? secretComments : listSecretComments(active.id, activeSecret.id)).map(comment => (
-                        <article key={comment.id} className="peers-post">
-                          <header>
-                            <strong>{comment.authorLabel}</strong>
-                            <span>{new Date(comment.createdAt).toLocaleString()}</span>
-                          </header>
-                          <p>{comment.body}</p>
-                        </article>
-                      ))}
                     </div>
                   </article>
                 )}
@@ -644,48 +631,6 @@ export default function PeerCircles({ auth, displayName, onNotice, onOpenAuth }:
                     </button>
                   </div>
                 )}
-
-                <div className="peers-composer story-composer">
-                  <h3>Share a story</h3>
-                  <label htmlFor="story-mention">Mention what it is about</label>
-                  <input
-                    id="story-mention"
-                    value={mention}
-                    onChange={event => setMention(event.target.value)}
-                    maxLength={80}
-                    placeholder={canPost ? 'A short name for this story…' : 'Join this circle to share…'}
-                    disabled={!canPost}
-                  />
-                  <label htmlFor="circle-post">The story</label>
-                  <textarea
-                    id="circle-post"
-                    value={draft}
-                    onChange={event => setDraft(event.target.value)}
-                    maxLength={2000}
-                    placeholder={canPost ? 'Tell it in your own words…' : 'Join this circle to post…'}
-                    disabled={!canPost}
-                  />
-                  <label htmlFor="story-explain">Explain what you want understood</label>
-                  <textarea
-                    id="story-explain"
-                    value={explanation}
-                    onChange={event => setExplanation(event.target.value)}
-                    maxLength={800}
-                    placeholder={canPost ? 'What should this circle take from it?' : 'Join to explain…'}
-                    disabled={!canPost}
-                  />
-                  <div className="peers-composer-foot">
-                    <span className="small-print">{draft.length}/2000 · Peer support, not clinical advice</span>
-                    <button
-                      className="button"
-                      type="button"
-                      disabled={!canPost || !mention.trim() || !draft.trim() || !explanation.trim()}
-                      onClick={publish}
-                    >
-                      Post story <Send size={15}/>
-                    </button>
-                  </div>
-                </div>
 
                 <div className="peers-feed story-feed" aria-live="polite">
                   {posts.length ? posts.map(post => {
@@ -775,6 +720,48 @@ export default function PeerCircles({ auth, displayName, onNotice, onOpenAuth }:
                       <p>No stories yet. Be the first gentle voice here.</p>
                     </div>
                   )}
+                </div>
+
+                <div className="peers-composer story-composer">
+                  <h3>Share a story</h3>
+                  <label htmlFor="story-mention">Mention what it is about</label>
+                  <input
+                    id="story-mention"
+                    value={mention}
+                    onChange={event => setMention(event.target.value)}
+                    maxLength={80}
+                    placeholder={canPost ? 'A short name for this story…' : 'Join this circle to share…'}
+                    disabled={!canPost}
+                  />
+                  <label htmlFor="circle-post">The story</label>
+                  <textarea
+                    id="circle-post"
+                    value={draft}
+                    onChange={event => setDraft(event.target.value)}
+                    maxLength={2000}
+                    placeholder={canPost ? 'Tell it in your own words…' : 'Join this circle to post…'}
+                    disabled={!canPost}
+                  />
+                  <label htmlFor="story-explain">Explain what you want understood</label>
+                  <textarea
+                    id="story-explain"
+                    value={explanation}
+                    onChange={event => setExplanation(event.target.value)}
+                    maxLength={800}
+                    placeholder={canPost ? 'What should this circle take from it?' : 'Join to explain…'}
+                    disabled={!canPost}
+                  />
+                  <div className="peers-composer-foot">
+                    <span className="small-print">{draft.length}/2000 · Peer support, not clinical advice</span>
+                    <button
+                      className="button"
+                      type="button"
+                      disabled={!canPost || !mention.trim() || !draft.trim() || !explanation.trim()}
+                      onClick={publish}
+                    >
+                      Post story <Send size={15}/>
+                    </button>
+                  </div>
                 </div>
               </>
             )}

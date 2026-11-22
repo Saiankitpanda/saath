@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { ArrowRight, Leaf, MessageCircle, Pause, Phone, Users, X } from 'lucide-react';
+import { Armchair, ArrowRight, Leaf, MessageCircle, Pause, Phone, Users, X } from 'lucide-react';
 import { momentPhrases, samplePeople } from '@/lib/fixtures';
 import { useAmbient } from '@/components/AmbientSound';
 import BreathingExercise from '@/components/BreathingExercise';
@@ -10,6 +10,7 @@ import type { Person, View } from '@/lib/domain';
 type Props = {
   go: (view: View) => void;
   enrolled: boolean;
+  companion?: boolean;
   onPhrasePreview: (phrase: string, person: Person | null) => void;
 };
 
@@ -37,7 +38,7 @@ function readSize(): Size {
   }
 }
 
-export default function NeedAMoment({ go, enrolled, onPhrasePreview }: Props) {
+export default function NeedAMoment({ go, enrolled, companion = false, onPhrasePreview }: Props) {
   const [open, setOpen] = useState(false);
   const [phrase, setPhrase] = useState('');
   const [step, setStep] = useState<Step>('ground');
@@ -259,16 +260,26 @@ export default function NeedAMoment({ go, enrolled, onPhrasePreview }: Props) {
               <section className="moment-block">
                 <p className="moment-lead">Choose how you want company. You can leave this panel anytime.</p>
                 <div className="moment-connect-grid">
-                  <button type="button" onClick={() => leaveTo('strangers')}>
-                    <Phone size={18} strokeWidth={1.5} />
-                    <strong>Talk to a companion</strong>
-                    <span>Nearby people, same situation — voice or chat.</span>
-                  </button>
+                  {companion ? (
+                    <button type="button" onClick={() => leaveTo('arrive')}>
+                      <Armchair size={18} strokeWidth={1.5} />
+                      <strong>Open your chair</strong>
+                      <span>See who asked to sit, and whether you are here.</span>
+                    </button>
+                  ) : (
+                    <button type="button" onClick={() => leaveTo('strangers')}>
+                      <Phone size={18} strokeWidth={1.5} />
+                      <strong>Talk to a companion</strong>
+                      <span>Nearby people, same situation — voice or chat.</span>
+                    </button>
+                  )}
+                  {!companion && (
                   <button type="button" onClick={() => leaveTo('connect')}>
                     <MessageCircle size={18} strokeWidth={1.5} />
                     <strong>Listen with AI</strong>
                     <span>A companion while a live person is not free yet.</span>
                   </button>
+                  )}
                   <button type="button" onClick={() => leaveTo('circles')}>
                     <Users size={18} strokeWidth={1.5} />
                     <strong>Peer Circles</strong>

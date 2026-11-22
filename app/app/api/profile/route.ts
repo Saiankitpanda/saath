@@ -32,7 +32,10 @@ export async function PATCH(request: Request) {
     sameOrigin(request);
     const actor = await user();
     const data = await body(request, roleSchema);
-    return json(await services().profiles.switchRole(actor.userId, data.activeRole));
+    if (data.presence) {
+      return json(await services().profiles.setPresence(actor.userId, data.presence));
+    }
+    return json(await services().profiles.switchRole(actor.userId, data.activeRole!));
   } catch (error) {
     return fail(error);
   }

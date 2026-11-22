@@ -1,6 +1,7 @@
 import { callActSchema, callCreateSchema } from '@/lib/server/validation';
 import { user, json, fail, sameOrigin, body } from '@/lib/server/http';
 import { createServices } from '@/lib/server/compose';
+import { requireSeekerSubscription } from '@/lib/server/subscription-store';
 
 const services = () => createServices();
 
@@ -21,6 +22,8 @@ export async function POST(request: Request) {
     const actor = await user();
     const data = await body(request, callCreateSchema);
     const app = services();
+    const profile = await app.profiles.read(actor.userId);
+    await requireSeekerSubscription(actor.userId, profile.profile?.activeRole);
     if (data.source === 'chair') {
       const chair = await app.chairs.read(actor.userId, data.sourceId);
       const raw = await app.chairs.act(actor.userId, { id: chair.session.id, action: 'call' });

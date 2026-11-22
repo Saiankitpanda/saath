@@ -50,6 +50,7 @@ export interface RequestRepository {
 }
 
 export type EnrollmentRole = 'client' | 'listener';
+export type ChairPresence = 'here' | 'away';
 
 export type ProfileRecord = {
   ownerId: OwnerId;
@@ -58,6 +59,7 @@ export type ProfileRecord = {
   listenerEnrolled: boolean;
   activeRole: EnrollmentRole;
   pairingCode: string | null;
+  presence: ChairPresence;
   updatedAt: string;
 };
 

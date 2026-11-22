@@ -18,6 +18,7 @@ type Props = {
   onChange: (call: PublicCall) => void;
   onEnded: () => void;
   onNotice: (message: string) => void;
+  sharedContext?: string;
 };
 
 const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
@@ -40,11 +41,14 @@ const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
   },
 ];
 
-export default function CallRoom({ call, onChange, onEnded, onNotice }: Props) {
+export default function CallRoom({ call, onChange, onEnded, onNotice, sharedContext }: Props) {
   const [busy, setBusy] = useState(false);
   const [joined, setJoined] = useState(false);
-  const [videoTab, setVideoTab] = useState<'daily' | 'webrtc' | 'meet'>('daily');
+  const [videoTab, setVideoTab] = useState<'livekit' | 'daily' | 'webrtc' | 'meet'>(call.livekit ? 'livekit' : 'daily');
   const [copiedLink, setCopiedLink] = useState(false);
+  const [voiceOn, setVoiceOn] = useState(false);
+  const [voiceFailed, setVoiceFailed] = useState(false);
+  const [voiceTry, setVoiceTry] = useState(0);
   const localAudioRef = useRef<HTMLAudioElement>(null);
   const remoteAudioRef = useRef<HTMLAudioElement>(null);
   const localVideoRef = useRef<HTMLVideoElement>(null);
@@ -52,11 +56,23 @@ export default function CallRoom({ call, onChange, onEnded, onNotice }: Props) {
   const peer = useRef<RTCPeerConnection | null>(null);
   const stream = useRef<MediaStream | null>(null);
   const seenIce = useRef(new Set<string>());
+  const livekitFrame = useRef<{ id: string; media: string; url: string }>({ id: '', media: '', url: '' });
+  const voiceRoom = useRef<{ disconnect: () => void } | null>(null);
   const isVideo = call.media === 'video';
+  const nextLiveKitUrl = call.livekit
+    ? `https://meet.livekit.io/custom?liveKitUrl=${encodeURIComponent(call.livekit.url)}&token=${encodeURIComponent(call.livekit.token)}`
+    : '';
+  if (livekitFrame.current.id !== call.id || livekitFrame.current.media !== call.media) {
+    livekitFrame.current = { id: call.id, media: call.media, url: nextLiveKitUrl };
+  }
 
   const dailyRoomUrl =
     call.dailyUrl || `https://meet.jit.si/saath-${call.code.toLowerCase()}`;
   const googleMeetUrl = call.meetLink || 'https://meet.google.com/new';
+  const livekitUrl = livekitFrame.current.url;
+  const livekitActive = Boolean(livekitUrl) && isVideo && videoTab === 'livekit';
+  const livekitJoined = useRef('');
+  const usingBrowserCall = !call.livekit && ((!isVideo && !joined) || (isVideo && videoTab === 'webrtc'));
 
   function copyMeetingLink(url: string, label: string) {
     try {
@@ -98,13 +114,58 @@ export default function CallRoom({ call, onChange, onEnded, onNotice }: Props) {
 
   useEffect(() => () => teardown(), []);
 
+  useEffect(() => {
+    if (!livekitActive || call.status === 'ended' || livekitJoined.current === call.id) return;
+    livekitJoined.current = call.id;
+    void signal('join').catch(() => {});
+  }, [livekitActive, call.id, call.status]);
+
   function teardown() {
+    voiceRoom.current?.disconnect();
+    voiceRoom.current = null;
     peer.current?.close();
     peer.current = null;
     stream.current?.getTracks().forEach(track => track.stop());
     stream.current = null;
     setJoined(false);
+    setVoiceOn(false);
   }
+
+  useEffect(() => {
+    if (isVideo || call.status === 'ended' || !call.livekit) return undefined;
+    const url = call.livekit.url;
+    const token = call.livekit.token;
+    let stopped = false;
+    let room: { disconnect: () => void } | null = null;
+    (async () => {
+      const { Room, RoomEvent, Track } = await import('livekit-client');
+      if (stopped) return;
+      const next = new Room();
+      room = next;
+      voiceRoom.current = next;
+      next.on(RoomEvent.TrackSubscribed, track => {
+        if (track.kind === Track.Kind.Audio && remoteAudioRef.current) track.attach(remoteAudioRef.current);
+      });
+      await next.connect(url, token);
+      if (stopped) {
+        next.disconnect();
+        return;
+      }
+      await next.localParticipant.setMicrophoneEnabled(true);
+      setVoiceOn(true);
+      void signal('join').catch(() => {});
+    })().catch((error: unknown) => {
+      if (!stopped) {
+        setVoiceFailed(true);
+        onNotice(error instanceof Error ? error.message : 'The microphone could not start.');
+      }
+    });
+    return () => {
+      stopped = true;
+      room?.disconnect();
+      if (voiceRoom.current === room) voiceRoom.current = null;
+    };
+  }, [call.id, isVideo, voiceTry]);
 
   async function signal(action: 'join' | 'offer' | 'answer' | 'ice' | 'hangup', extra: { sdp?: string; candidate?: PublicCall['remoteIce'][number] } = {}) {
     const result = await api<{ call: PublicCall }>('/api/calls', 'PATCH', { id: call.id, action, ...extra });
@@ -214,12 +275,18 @@ export default function CallRoom({ call, onChange, onEnded, onNotice }: Props) {
   return (
     <section className={"call-room meet-room " + (isVideo ? 'video' : 'voice')} aria-labelledby="call-title">
       <div className="meet-room-head">
-        <span className="eyebrow">{isVideo ? 'VIDEO CALL · MEET STYLE' : 'VOICE CALL · MEET STYLE'}</span>
-        <h2 id="call-title">{call.status === 'ended' ? 'Call ended' : call.status === 'ringing' ? 'Calling…' : 'You are in the room.'}</h2>
+        <span className="eyebrow">{isVideo ? 'VIDEO CALL' : 'VOICE CALL'}</span>
+        <h2 id="call-title">{call.status === 'ended' ? 'Call ended' : isVideo ? (livekitActive || call.status === 'active' ? 'You are in the room.' : 'Calling…') : voiceOn ? 'Voice connected' : 'Voice call'}</h2>
         <p>
           {call.you === 'host' ? call.guestName : call.hostName}
-          . {isVideo ? 'Encrypted Video Room with Daily.co / Google Meet / WebRTC' : 'Browser WebRTC through Saath. Nothing is recorded.'}
+          . {isVideo ? 'Camera and microphone for this visit.' : 'Microphone only. The camera stays off.'}
         </p>
+        {sharedContext?.trim() && (
+          <div className="call-shared-context">
+            <strong>Talk about this</strong>
+            <p>{sharedContext.trim()}</p>
+          </div>
+        )}
 
         {isVideo && (
           <div
@@ -232,6 +299,25 @@ export default function CallRoom({ call, onChange, onEnded, onNotice }: Props) {
               flexWrap: 'wrap',
             }}
           >
+            {call.livekit && (
+              <button
+                type="button"
+                className={"outline-button " + (videoTab === 'livekit' ? 'active' : '')}
+                onClick={() => setVideoTab('livekit')}
+                style={{
+                  fontSize: 12,
+                  padding: '5px 12px',
+                  borderRadius: 20,
+                  background: videoTab === 'livekit' ? '#eef2ff' : 'transparent',
+                  borderColor: videoTab === 'livekit' ? '#4f46e5' : '#cbd5e1',
+                  color: videoTab === 'livekit' ? '#3730a3' : 'inherit',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                LiveKit room
+              </button>
+            )}
             <button
               type="button"
               className={"outline-button " + (videoTab === 'daily' ? 'active' : '')}
@@ -287,7 +373,16 @@ export default function CallRoom({ call, onChange, onEnded, onNotice }: Props) {
         )}
       </div>
 
-      {isVideo ? (
+      {livekitActive ? (
+        <div style={{ marginTop: 12, marginBottom: 16, height: isVideo ? 520 : 460, borderRadius: 12, overflow: 'hidden', background: '#0f172a' }}>
+          <iframe
+            src={livekitUrl}
+            title={isVideo ? 'LiveKit video room' : 'LiveKit voice room'}
+            allow="camera; microphone; fullscreen; display-capture; autoplay"
+            style={{ width: '100%', height: '100%', border: 'none' }}
+          />
+        </div>
+      ) : isVideo ? (
         <>
           {videoTab === 'daily' && (
             <div style={{ marginTop: 12, marginBottom: 16 }}>
@@ -379,10 +474,10 @@ export default function CallRoom({ call, onChange, onEnded, onNotice }: Props) {
                 <Video size={28} color="#ea4335" />
               </div>
               <h3 style={{ fontSize: 18, fontWeight: 600, color: '#111827', marginBottom: 6 }}>
-                Google Meet Video Calling
+                Shared video room
               </h3>
               <p style={{ fontSize: 13, color: '#4b5563', maxWidth: 460, margin: '0 auto 18px' }}>
-                Launch a high-definition meeting directly on Google Meet with real-time video, captions, and screen sharing.
+                Both people open this same room. The camera stays off until you join.
               </p>
               <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
                 <button
@@ -398,7 +493,7 @@ export default function CallRoom({ call, onChange, onEnded, onNotice }: Props) {
                     fontSize: 13,
                   }}
                 >
-                  <ExternalLink size={14} /> Open in Google Meet
+                  <ExternalLink size={14} /> Open the shared room
                 </button>
                 <button
                   type="button"
@@ -429,16 +524,21 @@ export default function CallRoom({ call, onChange, onEnded, onNotice }: Props) {
       ) : (
         <div className="meet-voice-stage">
           <div className="meet-voice-orb"><Phone size={28}/></div>
-          <p>Voice only. Camera stays off.</p>
+          <p>{voiceOn ? 'Microphone is on. Camera stays off.' : 'Voice only. Turning the microphone on. Camera stays off.'}</p>
           <audio ref={localAudioRef} autoPlay muted />
           <audio ref={remoteAudioRef} autoPlay />
         </div>
       )}
 
       <div className="inline-actions meet-actions">
-        {(!joined || (isVideo && videoTab === 'webrtc')) && call.status !== 'ended' && (
+        {usingBrowserCall && call.status !== 'ended' && (
           <button type="button" className="button" disabled={busy} onClick={() => void join()}>
             {isVideo ? <Video size={16}/> : <Phone size={16}/>} {isVideo ? 'Turn on WebRTC Camera' : 'Join Voice Line'}
+          </button>
+        )}
+        {!isVideo && call.livekit && voiceFailed && !voiceOn && call.status !== 'ended' && (
+          <button type="button" className="button" disabled={busy} onClick={() => { setVoiceFailed(false); setVoiceTry(value => value + 1); }}>
+            <Phone size={16}/> Turn on microphone
           </button>
         )}
         <button type="button" className="outline-button" disabled={busy} onClick={() => void hangup()}>
@@ -448,7 +548,7 @@ export default function CallRoom({ call, onChange, onEnded, onNotice }: Props) {
       <p className="small-print">
         {isVideo
           ? 'Use Daily.co embedded player above, Google Meet in new window, or WebRTC tiles.'
-          : 'Microphone is requested only after Join. A person has to be on the other side.'}
+          : 'This is a voice call. The camera is not used. Nothing is recorded.'}
       </p>
     </section>
   );

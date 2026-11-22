@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Armchair, ArrowRight, Pause, Play, ShieldCheck } from 'lucide-react';
-import { api, localActor, setLocalActor } from '@/lib/client/api';
+import { api } from '@/lib/client/api';
 import CallRoom from '@/components/CallRoom';
 import { chairSpeaker, type ChairStage, type EnrollmentProfile } from '@/lib/domain';
 import type { ChairSessionMode, PublicCall, PublicChair } from '@/lib/application/ports';
@@ -33,15 +33,13 @@ type Props = {
 };
 
 export default function TwoChairsRoom({ auth, displayName, profile, aiConfigured, voiceConfigured, onNotice, autoOpen = false, onOpenAuth }: Props) {
-  const [mode, setMode] = useState<ChairSessionMode>('paired');
+  const mode: ChairSessionMode = 'paired';
   const [session, setSession] = useState<PublicChair | null>(null);
   const [sessions, setSessions] = useState<PublicChair[]>([]);
   const [joinCode, setJoinCode] = useState('');
-  const [pairingCode, setPairingCode] = useState('');
   const [note, setNote] = useState('');
   const [aiMessage, setAiMessage] = useState('');
   const [busy, setBusy] = useState(false);
-  const [actor, setActor] = useState<'host' | 'guest'>(localActor());
   const [call, setCall] = useState<PublicCall | null>(null);
   const opened = useRef(false);
 
@@ -85,7 +83,6 @@ export default function TwoChairsRoom({ auth, displayName, profile, aiConfigured
       const result = await api<{ session: PublicChair }>('/api/chairs', 'POST', {
         mode,
         displayName: displayName || profile?.displayName || 'Person A',
-        pairingCode: mode === 'paired' && pairingCode.trim() ? pairingCode.trim().toUpperCase() : undefined,
       });
       setSession(result.session);
       setNote(result.session.note);
@@ -151,18 +148,10 @@ export default function TwoChairsRoom({ auth, displayName, profile, aiConfigured
     }
   }
 
-  function switchLocalActor(next: 'host' | 'guest') {
-    setLocalActor(next);
-    setActor(next);
-    setSession(null);
-    window.location.reload();
-  }
-
   const stage = session?.stage ?? 'agree';
   const stepIndex = Math.max(0, stages.indexOf(stage));
   const speaker = chairSpeaker(stage);
   const canAskAi = Boolean(session && session.mode === 'ai' && session.status === 'active' && !session.paused && (speaker === 'b' || stage === 'switch'));
-  const localTest = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
 
   return (
     <>
@@ -178,8 +167,7 @@ export default function TwoChairsRoom({ auth, displayName, profile, aiConfigured
           <div className="eyebrow">SIT WITH SOMEONE</div>
           <h1>A hard conversation.<br/><em>A softer place to have it.</em></h1>
           <p>
-            After you have practised, connect with a person. Meet and greet on Listen, then open a room here.
-            A second person appears only after they join.
+            Sit the steps with someone who has the room code. A second person appears only after they join.
           </p>
           <p className="small-print">No recording by default. Prefer Practise first if the words are still forming.</p>
         </div>
@@ -191,7 +179,7 @@ export default function TwoChairsRoom({ auth, displayName, profile, aiConfigured
           {voiceConfigured
             ? 'LiveKit is configured. A paired room can open a LiveKit call. '
             : 'Browser calling is available after a second person has actually joined. LiveKit is optional. '}
-          Text turns still work. {aiConfigured ? 'AI rehearsal is configured for the fictional chair.' : 'AI is not configured yet, so the fictional chair cannot answer.'}
+          Text turns still work. The fictional chair can answer.{aiConfigured ? ' A live model is connected.' : ''}
         </span>
       </div>
 
@@ -203,50 +191,8 @@ export default function TwoChairsRoom({ auth, displayName, profile, aiConfigured
         </div>
       )}
 
-      {localTest && (
-        <div className="plain-panel chair-local">
-          <h2>Connect with a person</h2>
-          <p>
-            Meet and greet on Listen, connect or autoconnect, then do the task in this room.
-            This tab is {actor === 'guest' ? 'Guest' : 'Seedy'}. Switch the other tab to Guest and join with the room code.
-          </p>
-          <ol className="listen-steps">
-            <li><strong>1. Meet and greet</strong><span>On Listen, choose a companion nearby.</span></li>
-            <li><strong>2. Connect</strong><span>Open their profile, or share a room code from here.</span></li>
-            <li><strong>3. Autoconnect</strong><span>Listen can pick the closest match to your answers.</span></li>
-            <li className="current"><strong>4. Do the task</strong><span>Sit the steps once the other person has joined.</span></li>
-          </ol>
-          <div className="inline-actions">
-            <button className={actor === 'host' ? 'button' : 'outline-button'} type="button" onClick={() => switchLocalActor('host')}>This tab: Seedy</button>
-            <button className={actor === 'guest' ? 'button' : 'outline-button'} type="button" onClick={() => switchLocalActor('guest')}>This tab: Guest</button>
-          </div>
-        </div>
-      )}
-
       {!session && (
         <>
-          <div className="choice-grid">
-            {([
-              ['paired', 'Connect a person', 'Share a room code, or a listener pairing code. Presence waits for a real join.'],
-              ['ai', 'Fictional AI chair', 'You sit as Person A. A clearly fictional Person B answers on B steps.'],
-            ] as [ChairSessionMode, string, string][]).map(([id, title, text]) => (
-              <button type="button" key={id} className={mode === id ? 'selected' : ''} onClick={() => setMode(id)}>
-                <strong>{title}</strong>
-                {text}
-              </button>
-            ))}
-          </div>
-          {mode === 'paired' && (
-            <label>
-              Listener pairing code, optional
-              <input value={pairingCode} onChange={event => setPairingCode(event.target.value.toUpperCase())} maxLength={6} placeholder="If you have one"/>
-            </label>
-          )}
-          <div className="inline-actions">
-            <button className="button" type="button" disabled={busy} onClick={createRoom}>
-              {auth ? 'Open a room' : 'Sign in to open a room'} <ArrowRight size={16}/>
-            </button>
-          </div>
           <section className="plain-panel">
             <h2>Join with a room code</h2>
             <p>If someone already opened a room, enter the six-character code they share with you.</p>

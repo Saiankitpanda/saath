@@ -145,7 +145,7 @@ export default function PractiseRoom({
 
   function handleSelectPersona(persona: Person) {
     setSelectedPersona(persona);
-    onNotice(`Connected with ${persona.name}. WhatsApp-style safe conversation is ready.`);
+    onNotice(`Connected with ${persona.name}. A quiet chat is ready.`);
   }
 
   function handleToggleAutoSpeak() {
@@ -261,12 +261,12 @@ export default function PractiseRoom({
       <div className="wa-persona-gallery">
         <div className="wa-persona-hero">
           <div className="eyebrow" style={{ color: '#00a884', fontWeight: 600, letterSpacing: '0.08em' }}>
-            WHATSAPP-STYLE AI COMPANIONS
+            AI COMPANIONS
           </div>
           <h2>Choose a Companion to Talk or Practise With</h2>
           <p>
             Connect directly with an empathetic AI personality. Describe your feelings, unpack your emotions,
-            or practice a difficult conversation in a natural, judgment-free WhatsApp chat.
+            or practise a difficult conversation in a natural, judgment-free chat.
           </p>
         </div>
 
@@ -322,7 +322,7 @@ export default function PractiseRoom({
                 className="wa-connect-btn"
                 onClick={() => handleSelectPersona(person)}
               >
-                <MessageCircle size={17} /> Start Chat on WhatsApp
+                <MessageCircle size={17} /> Start chat
               </button>
             </div>
           ))}

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { rememberSignedInChair } from "@/lib/server/remember-chair";
 import { signSessionData } from "@/lib/server/session-security";
 
 const DJANGO_URL = process.env.DJANGO_API_URL || "http://127.0.0.1:8000/api";
@@ -6,7 +7,7 @@ const DJANGO_URL = process.env.DJANGO_API_URL || "http://127.0.0.1:8000/api";
 export async function POST(request: Request) {
   try {
     const body = (await request.json()) as any;
-    const { email, password } = body;
+    const { email, password, role } = body;
 
     if (!email || !password) {
       return NextResponse.json({ error: "Email and password are required." }, { status: 400 });
@@ -40,7 +41,7 @@ export async function POST(request: Request) {
       const cleanEmail = email.trim();
       const name = cleanEmail.split("@")[0].replace(/[^a-zA-Z]/g, " ").trim();
       const displayName = name ? name.charAt(0).toUpperCase() + name.slice(1) : "User";
-      const isListener = cleanEmail.includes("meera") || cleanEmail.includes("listener");
+      const isListener = role === "listener";
 
       userData = {
         id: `user-${Date.now()}`,
@@ -50,9 +51,23 @@ export async function POST(request: Request) {
         activeRole: isListener ? "listener" : "client",
         clientEnrolled: true,
         listenerEnrolled: isListener,
+        presence: isListener ? "here" : "away",
         pairingCode: isListener ? "SAATH-7749" : undefined,
       };
     }
+
+    if (userData && (role === "listener" || role === "client")) {
+      const isListener = role === "listener";
+      userData.activeRole = role;
+      userData.clientEnrolled = true;
+      userData.listenerEnrolled = isListener || Boolean(userData.listenerEnrolled);
+      userData.presence = isListener ? "here" : "away";
+      if (isListener && !userData.pairingCode) {
+        userData.pairingCode = `SAATH-${Math.floor(1000 + Math.random() * 9000)}`;
+      }
+    }
+
+    userData = await rememberSignedInChair(userData);
 
     const response = NextResponse.json({
       success: true,

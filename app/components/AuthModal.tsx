@@ -247,7 +247,7 @@ export default function AuthModal({ isOpen, initialRole = 'client', onClose, onA
 
     const endpoint = tab === 'signin' ? '/api/auth/login' : '/api/auth/register';
     const payload = tab === 'signin'
-      ? { email: cleanEmail, password: cleanPassword }
+      ? { email: cleanEmail, password: cleanPassword, role }
       : { email: cleanEmail, password: cleanPassword, fullName: cleanFullName, role };
 
     try {

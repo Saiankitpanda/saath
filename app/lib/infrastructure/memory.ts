@@ -84,6 +84,12 @@ export class MemoryProfileRepository implements ProfileRepository {
     this.rows.set(record.ownerId, record);
     return record;
   }
+
+  async listListeners() {
+    return [...this.rows.values()]
+      .filter(row => row.listenerEnrolled)
+      .map(row => ({ ownerId: row.ownerId, displayName: row.displayName }));
+  }
 }
 
 export class MemoryReportRepository implements ReportRepository {

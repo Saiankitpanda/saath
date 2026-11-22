@@ -18,6 +18,7 @@ import { D1RequestRepository } from '../infrastructure/d1-request-repository.ts'
 import { D1UsageRepository } from '../infrastructure/d1-usage-repository.ts';
 import { EncryptedContextRepository, EncryptedRequestRepository } from '../infrastructure/encrypted-repositories.ts';
 import { OpenAICompatibleGateway } from '../infrastructure/openai-compatible-gateway.ts';
+import { LocalCompanionModel } from './local-companion.ts';
 import {
   MemoryCallRepository,
   MemoryChairRepository,
@@ -107,7 +108,8 @@ export function createServices() {
     usageRepository = memoryUsage;
   }
 
-  const model = new OpenAICompatibleGateway();
+  const provider = new OpenAICompatibleGateway();
+  const model = provider.configured() ? provider : new LocalCompanionModel();
   const rehearsal = new RehearsalService(model, usageRepository);
   const calls = new CallService(callRepository, voiceConfig());
 
@@ -122,7 +124,7 @@ export function createServices() {
     strangers: new StrangerService(requestRepository, calls),
     reports: new ReportService(reportRepository),
     rehearsal,
-    wording: new WordingService(model),
+    wording: new WordingService(provider),
     profiles: new ProfileService(profiles),
     chairs: new ChairService(
       chairRepository,

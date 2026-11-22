@@ -1,6 +1,7 @@
 import { requestSchema as schema, requestPatchSchema } from '@/lib/server/validation';
 import { user, json, fail, sameOrigin, body } from '@/lib/server/http';
 import { createServices } from '@/lib/server/compose';
+import { requireSeekerSubscription } from '@/lib/server/subscription-store';
 
 const services = () => createServices();
 
@@ -17,8 +18,11 @@ export async function POST(request: Request) {
   try {
     sameOrigin(request);
     const actor = await user();
+    const app = services();
+    const profile = await app.profiles.read(actor.userId);
+    await requireSeekerSubscription(actor.userId, profile.profile?.activeRole);
     const { consent: _consent, providerId, providerName, pairingCode, ...data } = await body(request, schema);
-    return json(await services().requests.create(actor.userId, {
+    return json(await app.requests.create(actor.userId, {
       ...data,
       providerId: providerId ?? '',
       providerName: providerName ?? '',

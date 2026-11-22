@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { rememberSignedInChair } from "@/lib/server/remember-chair";
 import { signSessionData } from "@/lib/server/session-security";
 
 const DJANGO_URL = process.env.DJANGO_API_URL || "http://127.0.0.1:8000/api";
@@ -87,6 +88,17 @@ export async function POST(request: Request) {
       // Offline fallback
     }
 
+    if (userData && (role === "listener" || role === "client")) {
+      const isListener = role === "listener";
+      userData.activeRole = role;
+      userData.clientEnrolled = true;
+      userData.listenerEnrolled = isListener || Boolean(userData.listenerEnrolled);
+      userData.presence = isListener ? "here" : "away";
+      if (isListener && !userData.pairingCode) {
+        userData.pairingCode = `SAATH-${Math.floor(1000 + Math.random() * 9000)}`;
+      }
+    }
+
     if (!userData) {
       const isListener = targetRole === "listener";
       const cleanName = userName || userEmail.split("@")[0];
@@ -98,9 +110,12 @@ export async function POST(request: Request) {
         activeRole: targetRole,
         clientEnrolled: true,
         listenerEnrolled: isListener,
+        presence: isListener ? "here" : "away",
         pairingCode: isListener ? `SAATH-${Math.floor(1000 + Math.random() * 9000)}` : undefined,
       };
     }
+
+    userData = await rememberSignedInChair(userData);
 
     const response = NextResponse.json({
       success: true,

@@ -18,8 +18,11 @@ export const enrollSchema=z.object({
   displayName:z.string().trim().max(80).optional(),
   activeRole:z.enum(['client','listener']).optional(),
 }).refine(value => value.clientEnrolled || value.listenerEnrolled, {message:'Choose client, listener, or both.'});
-export const roleSchema=z.object({activeRole:z.enum(['client','listener'])});
-export const requestPatchSchema=z.object({id:z.string().trim().min(1).max(80),action:z.enum(['cancel','accept','decline'])});
+export const roleSchema=z.object({
+  activeRole:z.enum(['client','listener']).optional(),
+  presence:z.enum(['here','away']).optional(),
+}).refine(value => Boolean(value.activeRole || value.presence), {message:'Choose a role or how the chair is turned.'});
+export const requestPatchSchema=z.object({id:z.string().trim().min(1).max(80),action:z.enum(['cancel','accept','decline','close'])});
 export const rehearsalSchema=z.object({
   messages:z.array(z.object({role:z.enum(['user','assistant']),content:z.string().trim().min(1).max(2000)})).min(1).max(16),
   scenario:z.string().trim().min(1).max(4000),
