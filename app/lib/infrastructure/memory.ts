@@ -85,10 +85,8 @@ export class MemoryProfileRepository implements ProfileRepository {
     return record;
   }
 
-  async listListeners() {
-    return [...this.rows.values()]
-      .filter(row => row.listenerEnrolled)
-      .map(row => ({ ownerId: row.ownerId, displayName: row.displayName }));
+  async listListeners(): Promise<ProfileRecord[]> {
+    return [...this.rows.values()].filter(row => row.listenerEnrolled);
   }
 }
 

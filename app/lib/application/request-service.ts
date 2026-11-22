@@ -26,6 +26,10 @@ export class RequestService {
     this.createId = createId;
   }
 
+  async forParticipant(actorId: OwnerId, id: string): Promise<RequestRecord | null> {
+    return (await this.requests.findOwned(actorId, id)) || (await this.requests.findForProvider(actorId, id));
+  }
+
   async list(ownerId: OwnerId): Promise<{ requests: PublicRequest[]; incoming: PublicRequest[] }> {
     const incoming = this.profiles && !(await this.profiles.read(ownerId)).profile?.listenerEnrolled
       ? []

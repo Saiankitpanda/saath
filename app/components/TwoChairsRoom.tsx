@@ -194,10 +194,11 @@ export default function TwoChairsRoom({ auth, displayName, profile, aiConfigured
       {!session && (
         <>
           <section className="plain-panel">
-            <h2>Join with a room code</h2>
-            <p>If someone already opened a room, enter the six-character code they share with you.</p>
+            <h2>Open a room, or join one</h2>
+            <p>Open a room and share the six-character code. Or enter a code someone already shared with you.</p>
             <input aria-label="Room code" value={joinCode} onChange={event => setJoinCode(event.target.value.toUpperCase())} maxLength={6} placeholder="ROOM CODE"/>
             <div className="inline-actions">
+              <button className="button" type="button" disabled={busy} onClick={() => void createRoom()}>Open a room</button>
               <button className="outline-button" type="button" disabled={busy || joinCode.trim().length !== 6} onClick={joinRoom}>Join as Person B</button>
             </div>
           </section>

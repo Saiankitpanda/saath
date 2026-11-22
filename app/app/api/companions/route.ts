@@ -12,6 +12,7 @@ export async function GET() {
         id: row.ownerId,
         name: row.displayName || 'Companion',
         charge: charges.get(row.ownerId) ?? 199,
+        pairingCode: row.pairingCode,
       })),
     });
   } catch (error) {

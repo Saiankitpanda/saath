@@ -367,7 +367,7 @@ export default function CallRoom({ call, onChange, onEnded, onNotice, sharedCont
                 cursor: 'pointer',
               }}
             >
-              🟢 Google Meet
+              Shared room
             </button>
           </div>
         )}
@@ -483,7 +483,7 @@ export default function CallRoom({ call, onChange, onEnded, onNotice, sharedCont
                 <button
                   type="button"
                   className="button"
-                  onClick={() => openPopupRoom(googleMeetUrl, 'Google Meet Call')}
+                  onClick={() => openPopupRoom(googleMeetUrl, 'Shared room')}
                   style={{
                     background: '#1a73e8',
                     display: 'inline-flex',
@@ -498,7 +498,7 @@ export default function CallRoom({ call, onChange, onEnded, onNotice, sharedCont
                 <button
                   type="button"
                   className="outline-button"
-                  onClick={() => copyMeetingLink(googleMeetUrl, 'Google Meet link')}
+                  onClick={() => copyMeetingLink(googleMeetUrl, 'Room link')}
                   style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', fontSize: 13 }}
                 >
                   {copiedLink ? <Check size={14} color="#16a34a" /> : <Copy size={14} />}
@@ -547,7 +547,7 @@ export default function CallRoom({ call, onChange, onEnded, onNotice, sharedCont
       </div>
       <p className="small-print">
         {isVideo
-          ? 'Use Daily.co embedded player above, Google Meet in new window, or WebRTC tiles.'
+          ? 'Use the Daily room above, the shared room in a new window, or the tiles in this browser.'
           : 'This is a voice call. The camera is not used. Nothing is recorded.'}
       </p>
     </section>

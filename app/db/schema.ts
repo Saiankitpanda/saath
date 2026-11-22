@@ -27,6 +27,19 @@ export const seekerSubscriptions = sqliteTable('seeker_subscriptions', {
   currentPeriodEnd: text('current_period_end').notNull(),
   updatedAt: text('updated_at').notNull(),
 });
+export const companionCharges = sqliteTable('companion_charges', {
+  ownerId: text('owner_id').primaryKey(),
+  amount: integer('amount').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+export const chatMessages = sqliteTable('chat_messages', {
+  id: text('id').primaryKey(),
+  requestId: text('request_id').notNull(),
+  senderId: text('sender_id').notNull(),
+  senderName: text('sender_name').notNull(),
+  text: text('text').notNull(),
+  at: text('at').notNull(),
+}, table => [index('chat_request_idx').on(table.requestId)]);
 export const profiles = sqliteTable('profiles', {
   ownerId: text('owner_id').primaryKey(),
   displayName: text('display_name').notNull().default(''),

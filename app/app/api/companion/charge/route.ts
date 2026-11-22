@@ -11,7 +11,7 @@ const schema = z.object({
 export async function GET() {
   try {
     const actor = await user();
-    return json({ amount: readCompanionCharge(actor.userId) });
+    return json({ amount: await readCompanionCharge(actor.userId) });
   } catch (error) {
     return fail(error);
   }
@@ -26,7 +26,7 @@ export async function POST(request: Request) {
       throw new AppError(403, 'Only a Companion can set a charge.', 'ROLE_REQUIRED');
     }
     const data = await body(request, schema);
-    return json({ amount: saveCompanionCharge(actor.userId, data.amount) });
+    return json({ amount: await saveCompanionCharge(actor.userId, data.amount) });
   } catch (error) {
     return fail(error);
   }

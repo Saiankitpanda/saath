@@ -1,5 +1,5 @@
-import fs from 'node:fs';
-import path from 'node:path';
+import { env } from 'cloudflare:workers';
+import { AppError } from '../application/errors';
 
 export type ChatMessage = {
   id: string;
@@ -10,73 +10,88 @@ export type ChatMessage = {
   at: string;
 };
 
-const DATA_DIR = path.join(process.cwd(), '.data');
-const FILE_PATH = path.join(DATA_DIR, 'chats.json');
+type SqlStatement = {
+  bind(...values: unknown[]): SqlStatement;
+  all<T>(): Promise<{ results?: T[] }>;
+  run(): Promise<unknown>;
+};
 
-// In-memory cache for ultra-fast access
-let memoryStore: Record<string, ChatMessage[]> = {};
-let loaded = false;
+type SqlDatabase = {
+  prepare(query: string): SqlStatement;
+};
 
-function ensureLoaded() {
-  if (loaded) return;
-  try {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
-    if (fs.existsSync(FILE_PATH)) {
-      const raw = fs.readFileSync(FILE_PATH, 'utf-8');
-      memoryStore = JSON.parse(raw);
-    }
-  } catch {
-    memoryStore = {};
+type ChatRow = {
+  id: string;
+  request_id: string;
+  sender_id: string;
+  sender_name: string;
+  text: string;
+  at: string;
+};
+
+let tableReady: Promise<void> | null = null;
+
+function database() {
+  const db = (env as { DB?: SqlDatabase }).DB;
+  if (!db) throw new AppError(503, 'Chat needs the local database.');
+  return db;
+}
+
+function ensureTable() {
+  if (!tableReady) {
+    tableReady = database().prepare(`CREATE TABLE IF NOT EXISTS chat_messages (
+      id text PRIMARY KEY NOT NULL,
+      request_id text NOT NULL,
+      sender_id text NOT NULL,
+      sender_name text NOT NULL,
+      text text NOT NULL,
+      at text NOT NULL
+    )`).run().then(() => database().prepare(
+      'CREATE INDEX IF NOT EXISTS chat_request_idx ON chat_messages (request_id)',
+    ).run()).then(() => undefined).catch(error => {
+      tableReady = null;
+      throw error;
+    });
   }
-  loaded = true;
+  return tableReady;
 }
 
-function persistToFile() {
-  try {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
-    fs.writeFileSync(FILE_PATH, JSON.stringify(memoryStore, null, 2), 'utf-8');
-  } catch {
-    // Gracefully handle file system errors in serverless environments
-  }
+function asMessage(row: ChatRow): ChatMessage {
+  return {
+    id: row.id,
+    requestId: row.request_id,
+    senderId: row.sender_id,
+    senderName: row.sender_name,
+    text: row.text,
+    at: row.at,
+  };
 }
 
-export function listChatMessages(requestId: string): ChatMessage[] {
-  ensureLoaded();
-  return memoryStore[requestId] || [];
+export async function listChatMessages(requestId: string): Promise<ChatMessage[]> {
+  await ensureTable();
+  const result = await database().prepare(
+    'SELECT id, request_id, sender_id, sender_name, text, at FROM chat_messages WHERE request_id = ? ORDER BY at ASC LIMIT 200',
+  ).bind(requestId).all<ChatRow>();
+  return (result.results || []).map(asMessage);
 }
 
-export function appendChatMessage(
+export async function appendChatMessage(
   requestId: string,
   senderId: string,
   senderName: string,
-  text: string
-): ChatMessage {
-  ensureLoaded();
-  const cleanText = text.trim().slice(0, 1000);
-  const msg: ChatMessage = {
+  text: string,
+): Promise<ChatMessage> {
+  await ensureTable();
+  const message: ChatMessage = {
     id: crypto.randomUUID(),
     requestId,
     senderId,
     senderName,
-    text: cleanText,
+    text: text.trim().slice(0, 1000),
     at: new Date().toISOString(),
   };
-
-  if (!memoryStore[requestId]) {
-    memoryStore[requestId] = [];
-  }
-  memoryStore[requestId].push(msg);
-
-  // Keep last 200 messages per conversation
-  if (memoryStore[requestId].length > 200) {
-    memoryStore[requestId] = memoryStore[requestId].slice(-200);
-  }
-
-  persistToFile();
-  return msg;
+  await database().prepare(
+    'INSERT INTO chat_messages (id, request_id, sender_id, sender_name, text, at) VALUES (?, ?, ?, ?, ?, ?)',
+  ).bind(message.id, message.requestId, message.senderId, message.senderName, message.text, message.at).run();
+  return message;
 }
-

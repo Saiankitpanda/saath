@@ -99,6 +99,10 @@ export class ProfileService {
     return profile;
   }
 
+  async listListeners(): Promise<ProfileRecord[]> {
+    return this.profiles.listListeners();
+  }
+
   async findListenerByCode(code: string): Promise<ProfileRecord> {
     const profile = await this.profiles.findByPairingCode(code.trim().toUpperCase());
     if (!profile?.listenerEnrolled) {

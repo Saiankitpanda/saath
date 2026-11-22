@@ -1743,7 +1743,7 @@ input,textarea,select,.chat-input{
   .hero h1 { font-size: 42px; letter-spacing: -1.6px; line-height: 1.02; }
   .hero-actions { flex-wrap: wrap; gap: 12px; }
   .hero-art, .hero-art > img { width: 100%; height: auto; min-height: 0; max-height: 320px; }
-  .hero-art > img { height: 280px; object-fit: cover; }
+  .hero-art > img { height: 320px; object-fit: cover; }
   .conversation-note { right: 8px; width: 120px; }
   .topic-strip, .section, .two-chair-feature, .workspace, .footer { margin-left: 0; margin-right: 0; }
   .section, .workspace, .footer { padding-left: 16px; padding-right: 16px; }
@@ -1854,8 +1854,19 @@ input,textarea,select,.chat-input{
   80%, 100% { opacity: 0; transform: translateX(-50%) translateY(6px); }
 }
 @media (max-width: 800px) {
+  .hero-welcome { height: auto; }
   .hero-welcome-emoji { font-size: 72px; }
   .hero-welcome-bubble { font-size: 18px; }
+  .hero-welcome-walker { top: 78%; }
+}
+@keyframes page-welcome-arrive-aside {
+  0% { left: 108%; transform: translate(0, -50%); }
+  34% { left: 66%; transform: translate(-50%, -50%); }
+  76% { left: 66%; transform: translate(-50%, -50%); }
+  100% { left: 108%; transform: translate(0, -50%); }
+}
+@media (min-width: 801px) {
+  .hero-welcome-walker { animation-name: page-welcome-arrive-aside; }
 }
 @media (prefers-reduced-motion: reduce) {
   .hero-welcome-walker {

@@ -33,6 +33,11 @@ export class D1ProfileRepository implements ProfileRepository {
     return row ? asRecord(row) : null;
   }
 
+  async listListeners(): Promise<ProfileRecord[]> {
+    const rows = await this.db.select().from(profiles).where(eq(profiles.listenerEnrolled, 1));
+    return rows.map(asRecord);
+  }
+
   async upsert(record: ProfileRecord): Promise<ProfileRecord> {
     await this.db.insert(profiles).values({
       ownerId: record.ownerId,

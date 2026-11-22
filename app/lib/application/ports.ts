@@ -75,6 +75,7 @@ export type EnrollInput = {
 export interface ProfileRepository {
   findByOwner(ownerId: OwnerId): Promise<ProfileRecord | null>;
   findByPairingCode(code: string): Promise<ProfileRecord | null>;
+  listListeners(): Promise<ProfileRecord[]>;
   upsert(record: ProfileRecord): Promise<ProfileRecord>;
 }
 

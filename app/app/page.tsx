@@ -12,7 +12,6 @@ import Enrollment from "@/components/Enrollment";
 import TwoChairsRoom from "@/components/TwoChairsRoom";
 import PractiseRoom from "@/components/PractiseRoom";
 import PeerCircles from "@/components/PeerCircles";
-import MotivatingFeed from "@/components/MotivatingFeed";
 import CallRoom from "@/components/CallRoom";
 import StrangerChat from "@/components/StrangerChat";
 import StoryMoments from "@/components/StoryMoments";
@@ -111,7 +110,8 @@ function App() {
   const [ai, setAi] = useState(false);
   const [voiceConfigured, setVoiceConfigured] = useState(false);
   const [seekerPaid, setSeekerPaid] = useState(false);
-  const [payChoice, setPayChoice] = useState<{ mode: "chat" | "call"; name: string; price: number; person: Person | null; guestId?: string } | null>(null);
+  const [payChoice, setPayChoice] = useState<{ mode: "chat" | "call"; name: string; price: number; person: Person | null; guestId?: string; pairingCode?: string } | null>(null);
+  const [liveCompanions, setLiveCompanions] = useState<{ id: string; name: string; charge: number; pairingCode: string | null }[]>([]);
   const [seekerPaidUntil, setSeekerPaidUntil] = useState<string | null>(null);
   const [paymentsReady, setPaymentsReady] = useState(false);
   const [topic, setTopic] = useState("Just need to talk");
@@ -295,6 +295,16 @@ function App() {
   }, [auth]);
 
   useEffect(() => {
+    if (!auth || profile?.activeRole === "listener") {
+      setLiveCompanions([]);
+      return;
+    }
+    api<{ companions: { id: string; name: string; charge: number; pairingCode: string | null }[] }>("/api/companions")
+      .then(result => setLiveCompanions((result.companions || []).filter(item => item.pairingCode)))
+      .catch(() => {});
+  }, [auth, profile?.activeRole]);
+
+  useEffect(() => {
     if (!selected && !modal) return;
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -408,8 +418,12 @@ function App() {
     }
   }
 
-  function beginSit(choice: { mode: "chat" | "call"; name: string; person: Person | null; guestId?: string }) {
+  function beginSit(choice: { mode: "chat" | "call"; name: string; person: Person | null; guestId?: string; pairingCode?: string }) {
     setPayChoice(null);
+    if (choice.pairingCode) {
+      void sendCompanionRequest(choice);
+      return;
+    }
     if (choice.person) {
       setGuestChat(null);
       dmWithPersona(choice.person);
@@ -422,7 +436,28 @@ function App() {
     }
   }
 
-  function askToSit(choice: { mode: "chat" | "call"; name: string; price: number; person: Person | null; guestId?: string }) {
+  async function sendCompanionRequest(choice: { mode: "chat" | "call"; name: string; pairingCode?: string }) {
+    if (!choice.pairingCode) return;
+    setBusy(true);
+    try {
+      const result = await api<{ request: SessionRequest; notice?: string }>("/api/requests", "POST", {
+        topic: choice.mode === "call" ? "Call with a companion" : "Chat with a companion",
+        context: context.trim() || "I would like to talk when you have a moment.",
+        consent: true,
+        mode: choice.mode === "call" ? "voice" : "chat",
+        pairingCode: choice.pairingCode,
+      });
+      setRequests(current => [result.request, ...current.filter(item => item.id !== result.request.id)]);
+      go("arrive");
+      flash(result.notice || `Request sent to ${choice.name}. The visit opens after they accept.`);
+    } catch (error) {
+      flash((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function askToSit(choice: { mode: "chat" | "call"; name: string; price: number; person: Person | null; guestId?: string; pairingCode?: string }) {
     if (!auth) {
       setAuthModalRole("client");
       setAuthModalOpen(true);
@@ -827,7 +862,7 @@ function App() {
       <header className="header">
         <button className="brand" onClick={() => go("home")} aria-label="Saathi home"><span className="brand-mark"><i/><i/></span>saathi<span className="brand-dot">.</span></button>
         <nav className={mobile ? "main-nav open" : "main-nav"} aria-label="Main navigation">
-          <button className={view === "connect" || view === "strangers" ? "active" : ""} onClick={() => go("connect")}>Listen</button>
+          <button className={view === "connect" || view === "strangers" ? "active" : ""} onClick={() => go("connect")}>{companion ? "Your chair" : "Listen"}</button>
           <button className={view === "circles" ? "active" : ""} onClick={() => go("circles")}>Circles</button>
           <button className={view === "chairs" ? "active" : ""} onClick={() => go("chairs")}>Two chairs</button>
         </nav>
@@ -1059,7 +1094,7 @@ function App() {
             />
           )}
 
-          {view === "arrive" && (
+          {view === "arrive" && !activeCall && !chatRequest && (
             <ArriveHome
               profile={profile}
               incoming={incoming}
@@ -1140,18 +1175,15 @@ function App() {
           )}
 
           {view === "circles" && (
-            <>
-              <MotivatingFeed onOpen={next => go(next)} />
-              <PeerCircles
-                auth={auth}
-                displayName={displayName}
-                onNotice={flash}
-                onOpenAuth={() => setAuthModalOpen(true)}
-              />
-            </>
+            <PeerCircles
+              auth={auth}
+              displayName={displayName}
+              onNotice={flash}
+              onOpenAuth={() => setAuthModalOpen(true)}
+            />
           )}
 
-          {view === "connect" && companion && profile && (
+          {view === "connect" && companion && profile && !activeCall && !chatRequest && (
             <CompanionChair
               profile={profile}
               incoming={incoming}
@@ -1254,11 +1286,23 @@ function App() {
                       <h3>Your companion</h3>
                     </div>
                     <div className="listen-your-companion">
+                      {liveCompanions.map(person => (
+                        <div key={person.id} className="listen-recommend-row">
+                          <span>
+                            <strong>{person.name}</strong>
+                            <span className="small-print">Companion · ₹{person.charge}</span>
+                          </span>
+                          <span className="listen-recommend-actions">
+                            <button type="button" className="outline-button" onClick={() => askToSit({ mode: "chat", name: person.name, price: person.charge, person: null, pairingCode: person.pairingCode || undefined })}>Chat</button>
+                            <button type="button" className="button" onClick={() => askToSit({ mode: "call", name: person.name, price: person.charge, person: null, pairingCode: person.pairingCode || undefined })}>Call</button>
+                          </span>
+                        </div>
+                      ))}
                       {samplePeople.map(person => (
                         <div key={person.id} className="listen-recommend-row">
                           <span>
                             <strong>{person.name}</strong>
-                            <span className="small-print">{person.specialty}</span>
+                            <span className="small-print">{person.specialty} · sample price ₹{person.price}</span>
                           </span>
                           <span className="listen-recommend-actions">
                             <button type="button" className="outline-button" onClick={() => askToSit({ mode: "chat", name: person.name, price: person.price, person })}>Chat</button>
@@ -1438,10 +1482,10 @@ function App() {
                   }
                   flash(
                     mode === "video"
-                      ? `Video room opening with ${peerName}. Daily.co / Google Meet available.`
+                      ? `Video room opening with ${peerName}.`
                       : mode === "voice"
                         ? `Voice line opening with ${peerName}.`
-                        : `Chat open with ${peerName}. Messages stay in this browser until live sync.`,
+                        : `Chat open with ${peerName}.`
                   );
                 }}
               />

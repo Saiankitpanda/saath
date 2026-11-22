@@ -1,37 +1,64 @@
-import fs from 'node:fs';
-import path from 'node:path';
+import { env } from 'cloudflare:workers';
+import { AppError } from '../application/errors';
 
-const DATA_DIR = path.join(process.cwd(), '.data');
-const FILE_PATH = path.join(DATA_DIR, 'companion-charges.json');
+type SqlStatement = {
+  bind(...values: unknown[]): SqlStatement;
+  first<T>(): Promise<T | null>;
+  run(): Promise<unknown>;
+};
 
-let charges: Record<string, number> = {};
-let loaded = false;
+type SqlDatabase = {
+  prepare(query: string): SqlStatement;
+};
 
-function ensureLoaded() {
-  if (loaded) return;
-  try {
-    if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
-    if (fs.existsSync(FILE_PATH)) charges = JSON.parse(fs.readFileSync(FILE_PATH, 'utf8')) as Record<string, number>;
-  } catch {
-    charges = {};
+type ChargeRow = { amount: number };
+
+let tableReady: Promise<void> | null = null;
+
+function database() {
+  const db = (env as { DB?: SqlDatabase }).DB;
+  if (!db) throw new AppError(503, 'Companion charges need the local database.');
+  return db;
+}
+
+function ensureTable() {
+  if (!tableReady) {
+    tableReady = database().prepare(`CREATE TABLE IF NOT EXISTS companion_charges (
+      owner_id text PRIMARY KEY NOT NULL,
+      amount integer NOT NULL,
+      updated_at text NOT NULL
+    )`).run().then(() => undefined).catch(error => {
+      tableReady = null;
+      throw error;
+    });
   }
-  loaded = true;
+  return tableReady;
 }
 
-function persist() {
-  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
-  fs.writeFileSync(FILE_PATH, JSON.stringify(charges));
+export async function readCompanionCharge(userId: string): Promise<number | null> {
+  await ensureTable();
+  const row = await database().prepare(
+    'SELECT amount FROM companion_charges WHERE owner_id = ?',
+  ).bind(userId).first<ChargeRow>();
+  return typeof row?.amount === 'number' ? row.amount : null;
 }
 
-export function readCompanionCharge(userId: string): number | null {
-  ensureLoaded();
-  const amount = charges[userId];
-  return typeof amount === 'number' ? amount : null;
+export async function readCompanionCharges(userIds: string[]): Promise<Map<string, number>> {
+  const charges = new Map<string, number>();
+  for (const userId of userIds) {
+    const amount = await readCompanionCharge(userId);
+    if (amount != null) charges.set(userId, amount);
+  }
+  return charges;
 }
 
-export function saveCompanionCharge(userId: string, amount: number) {
-  ensureLoaded();
-  charges[userId] = amount;
-  persist();
+export async function saveCompanionCharge(userId: string, amount: number) {
+  await ensureTable();
+  const updated = new Date().toISOString();
+  await database().prepare(`INSERT INTO companion_charges (owner_id, amount, updated_at)
+      VALUES (?, ?, ?)
+      ON CONFLICT(owner_id) DO UPDATE SET
+        amount = excluded.amount,
+        updated_at = excluded.updated_at`).bind(userId, amount, updated).run();
   return amount;
 }
